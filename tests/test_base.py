@@ -39,6 +39,14 @@ def test_cavity_present_and_floor(tmp_path):
     assert len(section_polygons(stl, 6.75)[0].interiors) == 0         # ceiling >= 2 layers
 
 
+def test_ceiling_is_three_layers(tmp_path):
+    # The first bridged layer over the ~25 mm cavity sags, so a 2-layer ceiling
+    # leaves about 1 usable layer of bin floor. 3 layers: z_floor 7.2, layer 0.3.
+    stl = render_base(tmp_path, 1, 1)
+    assert len(section_polygons(stl, 7.2 - 2.5 * 0.3)[0].interiors) == 0
+    assert len(section_polygons(stl, 7.2 - 3.5 * 0.3)[0].interiors) == 1
+
+
 def test_cavity_wall_thickness(tmp_path):
     p = section_polygons(render_base(tmp_path, 1, 1), 2.0)[0]
     hole = Polygon(p.interiors[0])

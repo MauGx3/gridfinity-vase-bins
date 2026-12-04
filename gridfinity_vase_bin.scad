@@ -161,14 +161,16 @@ module _gvb_foot_outer(z_join) {
 }
 
 // Cavity inside one foot: 1-layer floor, walls >= foot_wall_lines * w,
-// 45 degree roof (3 mm per side) ending 2 layers below z_floor.
+// 45 degree roof (3 mm per side) ending GVB_CEILING_LAYERS below z_floor
+// (3: the first bridged layer sags, so 2 would leave about 1 usable floor layer).
 function _gvb_cavity_side(w, foot_wall_lines) = 35.6 - 2 * foot_wall_lines * w;
 GVB_ROOF = 3;
+GVB_CEILING_LAYERS = 3;
 
 module _gvb_cavity(w, foot_wall_lines, first, layer, z_floor) {
     c = _gvb_cavity_side(w, foot_wall_lines);
     r = max(0.8 - foot_wall_lines * w, 0);
-    z_ct = z_floor - 2 * layer;
+    z_ct = z_floor - GVB_CEILING_LAYERS * layer;
     z_roof = z_ct - GVB_ROOF;
     translate([0, 0, first]) linear_extrude(z_roof - first) gvb_rounded_rect([c, c], r);
     hull() {
