@@ -1,5 +1,35 @@
 // Gridfinity vase-mode bin generator
 
+/* [Bin] */
+// Width in grid cells (42 mm each)
+grid_x = 1; // [1:1:8]
+// Depth in grid cells (42 mm each)
+grid_y = 1; // [1:1:8]
+// Height in Gridfinity units (7 mm each)
+height_units = 4; // [2:1:20]
+
+/* [Printing] */
+// Nozzle diameter (mm)
+nozzle = 0.8; // [0.4, 0.6, 0.8, 1.0]
+// Line width (mm) = wall thickness in vase mode. 0 = auto
+line_width = 0;
+// Layer height (mm). 0 = auto (half the nozzle, max 0.3)
+layer_height = 0;
+// First layer height (mm). 0 = same as layer height
+first_layer_height = 0;
+
+/* [Advanced] */
+// Wall thickness of the hollow feet, in line widths
+foot_wall_lines = 2; // [1:1:6]
+// Print the feet solid instead of hollow
+solid_feet = false;
+// Base style (more styles planned, e.g. a pure vase-mode base)
+base_style = "printed"; // [printed]
+
+/* [Hidden] */
+gvb_bin(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
+        first_layer_height, foot_wall_lines, solid_feet, base_style);
+
 // === functions ===
 
 // Gridfinity constants (mm), per gridfinity-rebuilt-openscad standard.scad.
@@ -172,4 +202,43 @@ module gvb_base(style, grid_x, grid_y, w, foot_wall_lines, first, layer, solid_f
                     translate([c[0], c[1], 0]) _gvb_cavity(w, foot_wall_lines, first, layer, z_floor);
         }
     }
+}
+
+// === bin ===
+
+function _gvb_join(list, sep = "\n", i = 0) =
+    i >= len(list) ? "" : str(list[i], i < len(list) - 1 ? sep : "", _gvb_join(list, sep, i + 1));
+
+module _gvb_echo_settings(w, layer, first, bottom_layers, z_floor, z_top) {
+    echo(str("GVB_SETTING spiral_vase=on"));
+    echo(str("GVB_SETTING line_width=", w));
+    echo(str("GVB_SETTING layer_height=", layer));
+    echo(str("GVB_SETTING first_layer_height=", first));
+    echo(str("GVB_SETTING bottom_shell_layers=", bottom_layers));
+    echo(str("GVB_SETTING bottom_shell_thickness=0"));
+    echo(str("GVB_SETTING z_floor=", z_floor));
+    echo(str("GVB_SETTING z_top=", z_top));
+    echo(str("Slicer setup (Bambu Studio / OrcaSlicer): Spiral vase = on; Bottom shell layers = ",
+             bottom_layers, "; Bottom shell thickness = 0 (greyed out in vase mode is fine); Layer height = ",
+             layer, "; Initial layer height = ", first, "; Outer wall line width = ", w, " mm"));
+    echo(str("Slicer setup (PrusaSlicer): Spiral vase = on; Solid layers Bottom = ", bottom_layers,
+             "; Minimum shell thickness Bottom = 0; Layer height = ", layer, "; First layer height = ", first,
+             "; Extrusion width External perimeters = ", w, " mm"));
+}
+
+module gvb_bin(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
+               first_layer_height, foot_wall_lines, solid_feet, base_style) {
+    w = gvb_line_width(nozzle, line_width);
+    layer = gvb_layer_height(nozzle, layer_height);
+    first = gvb_first_layer(layer, first_layer_height);
+    errs = gvb_errors(grid_x, grid_y, height_units, nozzle, w,
+                      gvb_base_size_ok(base_style, grid_x, grid_y));
+    assert(len(errs) == 0, _gvb_join(errs));
+    for (msg = gvb_warnings(nozzle, w, layer)) echo(msg);
+    z_floor = gvb_base_z_floor(base_style, first, layer);
+    z_top = gvb_z_top(height_units, w, first, layer);
+    _gvb_echo_settings(w, layer, first, gvb_base_bottom_layers(base_style, first, layer), z_floor, z_top);
+    gvb_base(base_style, grid_x, grid_y, w, foot_wall_lines, first, layer, solid_feet);
+    translate([0, 0, z_floor - GVB_SLICE]) linear_extrude(z_top - z_floor + GVB_SLICE)
+        gvb_rounded_rect(gvb_outline_size(grid_x, grid_y), gvb_top_radius());
 }

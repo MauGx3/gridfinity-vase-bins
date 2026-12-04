@@ -51,6 +51,24 @@ def echoes(result):
     return lines
 
 
+def settings(result):
+    """GVB_SETTING key=value pairs echoed by a run, as a dict of strings."""
+    out = {}
+    for line in echoes(result):
+        if "GVB_SETTING " in line:
+            key, _, value = line.split("GVB_SETTING ", 1)[1].rstrip('"').partition("=")
+            out[key] = value
+    return out
+
+
+def scad_setting_from(result, key):
+    return settings(result)[key]
+
+
+def scad_setting(defines, key):
+    return scad_setting_from(scad_run(defines, None), key)
+
+
 def section_polygons(stl, z):
     """Shapely polygons (with holes) of the mesh cut by the plane at height z."""
     import trimesh
