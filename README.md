@@ -117,3 +117,8 @@ The tests drive the OpenSCAD CLI. They evaluate the script's functions and slice
 exported meshes with trimesh to check the geometry: one outline per foot below the
 join, one outline above the floor, the hollow feet's wall thickness, and the stacking
 pitch.
+
+## License
+
+[MIT](LICENSE). Gridfinity was created by Zack Freedman; the dimensions here follow
+[gridfinity-rebuilt-openscad](https://github.com/kennetek/gridfinity-rebuilt-openscad) (MIT).
