@@ -215,6 +215,57 @@ module gvb_base(style, grid_x, grid_y, w, foot_wall_lines, first, layer, solid_f
     }
 }
 
+// === handles ===
+// Optional finger pockets on two opposite walls, for carrying.
+// Profile, x inward from the outer face: 45 degree floor to depth D, flat back
+// B = H - 2D, 45 degree roof back to the face. Only z_floor / z_top are read.
+
+GVB_HANDLE_H = 22;          // full pocket opening height
+GVB_HANDLE_D = 9;           // full pocket depth
+GVB_HANDLE_BACK = 4;        // flat back height (H - 2D at full size)
+GVB_HANDLE_MIN_H = 16;      // smallest useful opening
+GVB_HANDLE_RIM = 5;         // keep clear below the rim (stacked feet reach 4.75 - w)
+GVB_HANDLE_FLOOR = 2;       // keep clear above the bin floor
+GVB_HANDLE_MAX_W = 80;      // four fingers
+GVB_HANDLE_CORNER = 8;      // keep clear of the rounded corners
+
+function _gvb_r2(x) = round(x * 100) / 100;
+
+function _gvb_handle_space(z_floor, z_top) =
+    (z_top - GVB_HANDLE_RIM) - (z_floor + GVB_HANDLE_FLOOR);
+
+// [H, D] for the pocket, or [] when the bin is too short.
+function gvb_handle_profile(z_floor, z_top) =
+    let (a = _gvb_handle_space(z_floor, z_top))
+    a >= GVB_HANDLE_H - GVB_EPS ? [GVB_HANDLE_H, GVB_HANDLE_D]
+    : a >= GVB_HANDLE_MIN_H - GVB_EPS ? [_gvb_r2(a), _gvb_r2((a - GVB_HANDLE_BACK) / 2)]
+    : [];
+
+// Axis normal to the pocketed walls. "short" = walls across the longer axis
+// (the X walls when the bin is square); "long" = the other pair.
+function gvb_handle_axis(grid_x, grid_y, handle_ends) =
+    let (long_axis = grid_x >= grid_y ? "x" : "y")
+    handle_ends == "long" ? (long_axis == "x" ? "y" : "x") : long_axis;
+
+function gvb_handle_width(grid_x, grid_y, axis) =
+    let (size = gvb_outline_size(grid_x, grid_y),
+         wall = axis == "x" ? size[1] : size[0])
+    min(GVB_HANDLE_MAX_W, wall - 2 * GVB_HANDLE_CORNER);
+
+function gvb_handle_min_units(w, first, layer, z_floor, u = 2) =
+    u > 200 ? u
+    : len(gvb_handle_profile(z_floor, gvb_z_top(u, w, first, layer))) > 0 ? u
+    : gvb_handle_min_units(w, first, layer, z_floor, u + 1);
+
+function gvb_handle_errors(handles, handle_ends, height_units, w, first, layer, z_floor) =
+    !handles ? [] : [
+        if (handle_ends != "short" && handle_ends != "long")
+            str("GVB error: handle_ends must be short or long (got ", handle_ends, ")"),
+        if (len(gvb_handle_profile(z_floor, gvb_z_top(height_units, w, first, layer))) == 0)
+            str("GVB error: the bin is too short for handles; use height_units ",
+                gvb_handle_min_units(w, first, layer, z_floor), " or more (got ", height_units, ")"),
+    ];
+
 // === bin ===
 
 function _gvb_join(list, sep = "\n", i = 0) =
