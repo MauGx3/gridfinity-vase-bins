@@ -51,6 +51,18 @@ def echoes(result):
     return lines
 
 
+def section_polygons(stl, z):
+    """Shapely polygons (with holes) of the mesh cut by the plane at height z."""
+    import trimesh
+
+    mesh = trimesh.load(stl, force="mesh")
+    section = mesh.section(plane_origin=[0, 0, z], plane_normal=[0, 0, 1])
+    if section is None:
+        return []
+    planar, _ = section.to_2D()
+    return list(planar.polygons_full)
+
+
 def scad_eval(expr):
     """Evaluate an OpenSCAD expression with the main file's functions in scope."""
     result = scad_run({}, None, top=f"echo(GVB_RESULT={expr});")

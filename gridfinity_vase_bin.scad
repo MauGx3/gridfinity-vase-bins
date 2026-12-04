@@ -44,6 +44,19 @@ function gvb_z_top(height_units, w, first, layer) =
 
 function gvb_bottom_layers(z_floor, first, layer) = 1 + round((z_floor - first) / layer);
 
+// === base styles ===
+// Every base style answers these three functions and builds its solid in
+// gvb_base(). The wall, stacking and checks only read z_floor from here.
+
+function gvb_base_z_floor(style, first, layer) =
+    style == "stub" ? gvb_snap_up(10, first, layer)   // test-only: proves the base can be swapped
+    : gvb_z_floor_printed(first, layer);
+
+function gvb_base_bottom_layers(style, first, layer) =
+    gvb_bottom_layers(gvb_base_z_floor(style, first, layer), first, layer);
+
+function gvb_base_size_ok(style, grid_x, grid_y) = true;
+
 // === checks ===
 
 function _gvb_int_in(v, lo, hi) = is_num(v) && v == floor(v) && v >= lo && v <= hi;
@@ -73,3 +86,90 @@ function gvb_warnings(nozzle, w, layer) = [
 
 function gvb_outline_size(grid_x, grid_y) =
     [gvb_pitch() * grid_x - gvb_cell_gap(), gvb_pitch() * grid_y - gvb_cell_gap()];
+
+// === geometry ===
+
+GVB_SLICE = 0.01;   // thickness of the thin slabs hulled to make chamfers
+GVB_FN = 32;        // segments per rounded corner
+
+// 2D rounded rectangle, centred. r <= 0 gives a plain square.
+module gvb_rounded_rect(size, r) {
+    if (r > 0)
+        offset(r = r, $fn = GVB_FN) square([size[0] - 2 * r, size[1] - 2 * r], center = true);
+    else
+        square(size, center = true);
+}
+
+// Thin slab of a cell outline inset by `inset` from the 41.5 mm cell top,
+// with its top face at z (or bottom face at z when at_bottom).
+module _gvb_cell_slab(z, inset, at_bottom = false) {
+    s = gvb_pitch() - gvb_cell_gap() - 2 * inset;
+    translate([0, 0, at_bottom ? z : z - GVB_SLICE])
+        linear_extrude(GVB_SLICE) gvb_rounded_rect([s, s], gvb_top_radius() - inset);
+}
+
+// Foot profile, bottom up: (z, inset) = (0, 2.95) (0.8, 2.15) (2.6, 2.15) (4.75, 0).
+module _gvb_foot_outer(z_join) {
+    p = [[0, 2.95], [0.8, 2.15], [2.6, 2.15], [gvb_foot_height(), 0]];
+    for (i = [0 : len(p) - 2])
+        hull() {
+            _gvb_cell_slab(p[i][0], p[i][1], at_bottom = true);
+            _gvb_cell_slab(p[i + 1][0], p[i + 1][1]);
+        }
+    translate([0, 0, gvb_foot_height() - GVB_SLICE])
+        linear_extrude(z_join - gvb_foot_height() + GVB_SLICE)
+            gvb_rounded_rect([gvb_pitch() - gvb_cell_gap(), gvb_pitch() - gvb_cell_gap()], gvb_top_radius());
+}
+
+// Cavity inside one foot: 1-layer floor, walls >= foot_wall_lines * w,
+// 45 degree roof (3 mm per side) ending 2 layers below z_floor.
+function _gvb_cavity_side(w, foot_wall_lines) = 35.6 - 2 * foot_wall_lines * w;
+GVB_ROOF = 3;
+
+module _gvb_cavity(w, foot_wall_lines, first, layer, z_floor) {
+    c = _gvb_cavity_side(w, foot_wall_lines);
+    r = max(0.8 - foot_wall_lines * w, 0);
+    z_ct = z_floor - 2 * layer;
+    z_roof = z_ct - GVB_ROOF;
+    translate([0, 0, first]) linear_extrude(z_roof - first) gvb_rounded_rect([c, c], r);
+    hull() {
+        translate([0, 0, z_roof - GVB_SLICE]) linear_extrude(GVB_SLICE) gvb_rounded_rect([c, c], r);
+        translate([0, 0, z_ct - GVB_SLICE]) linear_extrude(GVB_SLICE)
+            gvb_rounded_rect([c - 2 * GVB_ROOF, c - 2 * GVB_ROOF], max(r - GVB_ROOF, 0));
+    }
+}
+
+function _gvb_cavity_fits(w, foot_wall_lines) = _gvb_cavity_side(w, foot_wall_lines) - 2 * GVB_ROOF > 2;
+
+// One foot, centred, from z 0 to z_join (solid outer shape).
+module gvb_foot(w, foot_wall_lines, first, layer, solid) {
+    _gvb_foot_outer(gvb_z_join(first, layer));
+}
+
+function _gvb_cell_centres(grid_x, grid_y) = [
+    for (i = [0 : grid_x - 1], j = [0 : grid_y - 1])
+        [(i - (grid_x - 1) / 2) * gvb_pitch(), (j - (grid_y - 1) / 2) * gvb_pitch()]
+];
+
+// The base solid from z 0 to gvb_base_z_floor(style, ...), centred in XY.
+module gvb_base(style, grid_x, grid_y, w, foot_wall_lines, first, layer, solid_feet) {
+    z_floor = gvb_base_z_floor(style, first, layer);
+    outline = gvb_outline_size(grid_x, grid_y);
+    if (style == "stub") {
+        linear_extrude(z_floor) gvb_rounded_rect(outline, gvb_top_radius());
+    } else {
+        z_join = gvb_z_join(first, layer);
+        hollow = !solid_feet && _gvb_cavity_fits(w, foot_wall_lines);
+        difference() {
+            union() {
+                for (c = _gvb_cell_centres(grid_x, grid_y))
+                    translate([c[0], c[1], 0]) gvb_foot(w, foot_wall_lines, first, layer, solid_feet);
+                translate([0, 0, z_join]) linear_extrude(z_floor - z_join)
+                    gvb_rounded_rect(outline, gvb_top_radius());
+            }
+            if (hollow)
+                for (c = _gvb_cell_centres(grid_x, grid_y))
+                    translate([c[0], c[1], 0]) _gvb_cavity(w, foot_wall_lines, first, layer, z_floor);
+        }
+    }
+}
