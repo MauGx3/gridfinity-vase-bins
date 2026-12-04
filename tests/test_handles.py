@@ -57,10 +57,14 @@ def render(tmp_path, gx, gy, u, handles, ends="short", name="b.stl"):
 
 
 def test_handles_off_unchanged(tmp_path):
-    a, _ = render(tmp_path, 1, 1, 5, False, name="a.stl")
+    # Must fail if pockets leak into the default path: check the walls directly
+    # and pin the volume rendered before handles existed (main 4bb06b7).
     out = tmp_path / "base.stl"
-    assert scad_run({"grid_x": 1, "grid_y": 1, "height_units": 5}, out).returncode == 0
-    assert trimesh.load(a).volume == pytest.approx(trimesh.load(out).volume, rel=1e-6)
+    assert scad_run({"grid_x": 2, "grid_y": 1, "height_units": 5}, out).returncode == 0
+    p = section_polygons(out, 22.8)[0]
+    for pt in [(40.5, 0), (-40.5, 0), (0, 19.5), (0, -19.5)]:
+        assert p.contains(Point(*pt))
+    assert trimesh.load(out).volume == pytest.approx(120183.78, abs=0.05)
 
 
 def test_full_pocket_1x1(tmp_path):

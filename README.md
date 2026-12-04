@@ -70,7 +70,7 @@ above and below it, so the bin still prints as one spiral, and the footprint doe
 - **Which walls:** `handle_ends = "short"` puts the pockets on the walls across the
   bin's longer axis (the X walls on a square bin). `long` uses the other pair.
 - **Width:** up to 80 mm, always 8 mm clear of the corners. A wall one cell long gets
-  25.5 mm (two fingers), two cells 67.5 mm, three or more 80 mm.
+  25.5 mm (one finger, maybe two), two cells 67.5 mm, three or more 80 mm (four fingers).
 - **Height:** a full pocket (22 mm tall, 9 mm deep) needs a bin 5 units tall. At 4 units
   the pocket is shallower. Below that the script stops with an error giving the minimum
   `height_units`.
