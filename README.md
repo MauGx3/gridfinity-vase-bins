@@ -1,0 +1,119 @@
+# Gridfinity vase-mode bins for large nozzles
+
+An OpenSCAD generator for plain [Gridfinity](https://gridfinity.xyz/) bins printed in
+**vase (spiral) mode**, with every detail sized from your **line width**. That makes it
+work with 0.6, 0.8 and 1.0 mm nozzles as well as 0.4 mm: fewer, wider lines give faster
+prints and stronger walls.
+
+- Any size from 1×1 to 8×8, any height from 2 units (7 mm each).
+- Seats in standard Gridfinity baseplates.
+- One print, no post-processing, and one slicer profile per layer height for every bin size.
+
+## How it prints
+
+The base (the feet that sit in the baseplate) prints as normal layers. The feet are
+hollow, with a bridged ceiling. Once the base is done, the slicer switches to a single
+spiral wall for the rest of the bin. You tell the slicer where to switch with the
+**bottom shell layers** setting. The script works that number out from your layer
+height, and it's the same for every bin size.
+
+The wall is one line thick, so the **line width is the wall thickness**.
+
+## Quick start
+
+1. Open `gridfinity_vase_bin.scad` in OpenSCAD (2021.01 or newer), or in MakerWorld's
+   Parametric Model Maker.
+2. Set the size (`grid_x`, `grid_y`, `height_units`) and your `nozzle`. Leave the
+   other settings at 0 for the defaults.
+3. Render (F6) and export the STL. The console shows the slicer settings, for example:
+
+   ```
+   GVB_SETTING bottom_shell_layers=24
+   Slicer setup (Bambu Studio / OrcaSlicer): Spiral vase = on; Bottom shell layers = 24; ...
+   ```
+
+4. Apply those settings in your slicer, then slice and print.
+
+## Slicer settings
+
+| What | Bambu Studio / OrcaSlicer | PrusaSlicer |
+|---|---|---|
+| Vase mode | Others → Special mode → **Spiral vase** | Print settings → Layers and perimeters → **Spiral vase** |
+| Where the spiral starts | **Bottom shell layers** = echoed value | Solid layers → **Bottom** = echoed value |
+| Bottom thickness override | Bottom shell thickness = 0 (greyed out in vase mode, which is fine) | Minimum shell thickness → Bottom = 0 |
+| Wall thickness | Line width → **Outer wall** = echoed line width | Extrusion width → **External perimeters** = echoed line width |
+| Layers | Layer height and Initial layer height as echoed | Layer height and First layer height as echoed |
+
+Bambu Studio's names are confirmed in its manual and issue tracker. The OrcaSlicer and
+PrusaSlicer names are from their settings panels as commonly documented
+(unverified against official docs; check the tooltip if a name differs).
+
+Defaults by nozzle (when `line_width` and `layer_height` are 0):
+
+| Nozzle | Line width (wall) | Layer height | Bottom shell layers |
+|---|---|---|---|
+| 0.4 | 0.5 | 0.2 | 35 |
+| 0.6 | 0.8 | 0.3 | 24 |
+| 0.8 | 1.05 | 0.3 | 24 |
+| 1.0 | 1.3 | 0.3 | 24 |
+
+Layer height is capped at 0.3 mm by default. Thicker layers turn the angled faces of
+the feet into steps that can stop the bin seating in the baseplate. The script warns
+above 0.4 mm.
+
+## Parameters
+
+| Parameter | What it does |
+|---|---|
+| `grid_x`, `grid_y` | Size in 42 mm grid cells (1–8) |
+| `height_units` | Height in 7 mm units (2 or more) |
+| `nozzle` | Your nozzle diameter, used for defaults and checks |
+| `line_width` | Wall thickness = outer wall line width. 0 = auto. Must be at least the nozzle and under 2.15 mm |
+| `layer_height`, `first_layer_height` | 0 = auto (half the nozzle, max 0.3; first = same) |
+| `foot_wall_lines` | Thickness of the hollow feet's walls, in line widths (default 2) |
+| `solid_feet` | Print the feet solid instead of hollow (more filament, simpler bridging) |
+| `base_style` | `printed` for now; a pure vase-mode base is planned |
+
+Bad inputs stop the render with a `GVB error:` message. Risky ones print a `GVB warning:`.
+
+## Limits
+
+- **Stacking is best-effort.** There's no formed stacking lip: a bin on top rests on
+  the rim of the one below, which is fine for small, light bins. The rim height is set
+  so stacked bins sit about 7 mm per unit apart (within about one layer).
+- No dividers, magnet holes or label tabs yet.
+- 0.4 mm prints and seats, but its 0.5 mm wall is thin.
+
+## MakerWorld notes
+
+- Parametric Model Maker (PMM) has no official reference page. Bambu staff say it follows
+  the standard OpenSCAD Customizer. This script uses only Customizer groups, sliders and
+  dropdowns, and no libraries or includes, which PMM doesn't handle reliably for local files.
+- **Bins wider than about 5 cells (over ~235 mm) may fail 3MF generation on MakerWorld**,
+  which auto-arranges on a plate. Bambu staff mention a practical limit of about 240 × 235 mm.
+  Larger bins render fine in desktop OpenSCAD.
+- Whether PMM shows the `echo` slicer settings to users is unverified. That's why the
+  same instructions are in the file's header comment. Put them in the MakerWorld
+  description too.
+- The PMM OpenSCAD version is unverified. The script needs OpenSCAD 2019.05 or newer
+  (it uses `assert` and list comprehensions with `if`).
+
+Sources: Bambu forum threads collected in
+[nelsonjchen/unofficial-makerworld-parametric-model-maker-openscad-docs](https://github.com/nelsonjchen/unofficial-makerworld-parametric-model-maker-openscad-docs)
+(compatibility rules and gotchas pages).
+
+## Development
+
+Design and plan: `docs/superpowers/specs/` and `docs/superpowers/plans/`.
+
+```
+sudo apt-get install openscad
+pip install -r requirements-dev.txt
+pytest            # full suite, includes an 8×8 render (about 1 minute)
+pytest -m "not slow"
+```
+
+The tests drive the OpenSCAD CLI. They evaluate the script's functions and slice the
+exported meshes with trimesh to check the geometry: one outline per foot below the
+join, one outline above the floor, the hollow feet's wall thickness, and the stacking
+pitch.

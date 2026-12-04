@@ -1,4 +1,13 @@
-// Gridfinity vase-mode bin generator
+// Gridfinity vase-mode bin generator, sized for large nozzles (0.4-1.0 mm).
+//
+// PRINT IN VASE MODE. The model is solid on purpose: without vase mode you
+// get a solid block. Slicer setup (the console echo shows the exact values):
+//   - Spiral vase: on
+//   - Bottom shell layers: the echoed value (24 at 0.3 mm layers, 35 at 0.2 mm).
+//     The base prints normally; the spiral starts on top of it. This count is
+//     the same for every bin size, so save it in a profile.
+//   - Outer wall line width: the line width below (it is the wall thickness).
+//   - Layer height and first layer height: as below.
 
 /* [Bin] */
 // Width in grid cells (42 mm each)
