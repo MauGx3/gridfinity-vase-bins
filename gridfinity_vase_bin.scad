@@ -44,5 +44,32 @@ function gvb_z_top(height_units, w, first, layer) =
 
 function gvb_bottom_layers(z_floor, first, layer) = 1 + round((z_floor - first) / layer);
 
+// === checks ===
+
+function _gvb_int_in(v, lo, hi) = is_num(v) && v == floor(v) && v >= lo && v <= hi;
+
+// Errors stop the render; size_ok comes from the base style.
+function gvb_errors(grid_x, grid_y, height_units, nozzle, w, size_ok) = [
+    if (!_gvb_int_in(grid_x, 1, 8))
+        str("GVB error: grid_x must be a whole number from 1 to 8 (got ", grid_x, ")"),
+    if (!_gvb_int_in(grid_y, 1, 8))
+        str("GVB error: grid_y must be a whole number from 1 to 8 (got ", grid_y, ")"),
+    if (!_gvb_int_in(height_units, 2, 1e9))
+        str("GVB error: height_units must be a whole number, 2 or more (got ", height_units, ")"),
+    if (w < nozzle - GVB_EPS)
+        str("GVB error: line width ", w, " mm is smaller than the nozzle (", nozzle, " mm)"),
+    if (w >= 2.15 - GVB_EPS)
+        str("GVB error: line width ", w, " mm must be under 2.15 mm, or bins can't seat when stacked"),
+    if (!size_ok)
+        str("GVB error: this base style doesn't support size ", grid_x, "x", grid_y),
+];
+
+function gvb_warnings(nozzle, w, layer) = [
+    if (w > 1.6 * nozzle + GVB_EPS)
+        str("GVB warning: line width ", w, " mm is over 1.6x the nozzle (", nozzle, " mm); extrusion may be poor"),
+    if (layer > 0.4 + GVB_EPS)
+        str("GVB warning: layer height ", layer, " mm is over 0.4 mm; layer steps may stop the bin seating in the baseplate"),
+];
+
 function gvb_outline_size(grid_x, grid_y) =
     [gvb_pitch() * grid_x - gvb_cell_gap(), gvb_pitch() * grid_y - gvb_cell_gap()];
