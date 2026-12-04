@@ -35,9 +35,16 @@ solid_feet = false;
 // Base style (more styles planned, e.g. a pure vase-mode base)
 base_style = "printed"; // [printed]
 
+/* [Handles] */
+// Finger pockets on two opposite walls, for carrying (needs height_units 4+)
+handles = false;
+// Which walls: short = across the longer axis (X walls on square bins)
+handle_ends = "short"; // [short, long]
+
 /* [Hidden] */
 gvb_bin(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
-        first_layer_height, foot_wall_lines, solid_feet, base_style);
+        first_layer_height, foot_wall_lines, solid_feet, base_style,
+        handles, handle_ends);
 
 // === functions ===
 
@@ -266,6 +273,25 @@ function gvb_handle_errors(handles, handle_ends, height_units, w, first, layer, 
                 gvb_handle_min_units(w, first, layer, z_floor), " or more (got ", height_units, ")"),
     ];
 
+// Two pocket prisms on the walls normal to gvb_handle_axis(), centred, W wide.
+module gvb_handle_cutters(grid_x, grid_y, handle_ends, z_floor, z_top) {
+    prof = gvb_handle_profile(z_floor, z_top);
+    if (len(prof) == 2) {
+        h = prof[0];
+        d = prof[1];
+        zt = z_top - GVB_HANDLE_RIM;
+        zb = zt - h;
+        axis = gvb_handle_axis(grid_x, grid_y, handle_ends);
+        size = gvb_outline_size(grid_x, grid_y);
+        half = (axis == "x" ? size[0] : size[1]) / 2;
+        w = gvb_handle_width(grid_x, grid_y, axis);
+        rotate([0, 0, axis == "x" ? 0 : 90])
+            for (m = [0, 1]) mirror([m, 0, 0])
+                translate([half, 0, 0]) rotate([90, 0, 0]) linear_extrude(w, center = true)
+                    polygon([[1, zb], [0, zb], [-d, zb + d], [-d, zt - d], [0, zt], [1, zt]]);
+    }
+}
+
 // === bin ===
 
 function _gvb_join(list, sep = "\n", i = 0) =
@@ -289,20 +315,31 @@ module _gvb_echo_settings(w, layer, first, bottom_layers, z_floor, z_top) {
 }
 
 module gvb_bin(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
-               first_layer_height, foot_wall_lines, solid_feet, base_style) {
+               first_layer_height, foot_wall_lines, solid_feet, base_style,
+               handles = false, handle_ends = "short") {
     w = gvb_line_width(nozzle, line_width);
     layer = gvb_layer_height(nozzle, layer_height);
     first = gvb_first_layer(layer, first_layer_height);
-    errs = gvb_errors(grid_x, grid_y, height_units, nozzle, w,
-                      gvb_base_size_ok(base_style, grid_x, grid_y));
+    z_floor_ = gvb_base_z_floor(base_style, first, layer);
+    errs = concat(gvb_errors(grid_x, grid_y, height_units, nozzle, w,
+                             gvb_base_size_ok(base_style, grid_x, grid_y)),
+                  gvb_handle_errors(handles, handle_ends, height_units, w, first, layer, z_floor_));
     assert(len(errs) == 0, _gvb_join(errs));
     for (msg = gvb_warnings(nozzle, w, layer)) echo(msg);
     z_floor = gvb_base_z_floor(base_style, first, layer);
     z_top = gvb_z_top(height_units, w, first, layer);
     _gvb_echo_settings(w, layer, first, gvb_base_bottom_layers(base_style, first, layer), z_floor, z_top);
+    if (handles) {
+        prof = gvb_handle_profile(z_floor, z_top);
+        echo(str("GVB_SETTING handle_height=", prof[0]));
+        echo(str("GVB_SETTING handle_depth=", prof[1]));
+    }
     gvb_base(base_style, grid_x, grid_y, w, foot_wall_lines, first, layer, solid_feet);
-    translate([0, 0, z_floor - GVB_SLICE]) linear_extrude(z_top - z_floor + GVB_SLICE)
-        gvb_rounded_rect(gvb_outline_size(grid_x, grid_y), gvb_top_radius());
+    difference() {
+        translate([0, 0, z_floor - GVB_SLICE]) linear_extrude(z_top - z_floor + GVB_SLICE)
+            gvb_rounded_rect(gvb_outline_size(grid_x, grid_y), gvb_top_radius());
+        if (handles) gvb_handle_cutters(grid_x, grid_y, handle_ends, z_floor, z_top);
+    }
 }
 
 // === test helpers ===
@@ -314,7 +351,8 @@ function gvb_seat_pitch(height_units, w, first, layer) =
 // The bin as vase mode prints it: hollow above z_floor with a wall of width w.
 // Used only by tests (virtual stacking, overlap checks).
 module gvb_as_printed(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
-                      first_layer_height, foot_wall_lines, solid_feet, base_style) {
+                      first_layer_height, foot_wall_lines, solid_feet, base_style,
+                      handles = false, handle_ends = "short") {
     w = gvb_line_width(nozzle, line_width);
     layer = gvb_layer_height(nozzle, layer_height);
     first = gvb_first_layer(layer, first_layer_height);
@@ -323,8 +361,16 @@ module gvb_as_printed(grid_x, grid_y, height_units, nozzle, line_width, layer_he
     outline = gvb_outline_size(grid_x, grid_y);
     difference() {
         gvb_bin(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
-                first_layer_height, foot_wall_lines, solid_feet, base_style);
-        translate([0, 0, z_floor]) linear_extrude(z_top - z_floor + 1)
-            offset(delta = -w) gvb_rounded_rect(outline, gvb_top_radius());
+                first_layer_height, foot_wall_lines, solid_feet, base_style,
+                handles, handle_ends);
+        difference() {
+            translate([0, 0, z_floor]) linear_extrude(z_top - z_floor + 1)
+                offset(delta = -w) gvb_rounded_rect(outline, gvb_top_radius());
+            // keep the pocket's own wall: the cutter grown by w
+            if (handles) minkowski() {
+                gvb_handle_cutters(grid_x, grid_y, handle_ends, z_floor, z_top);
+                cube(2 * w, center = true);
+            }
+        }
     }
 }

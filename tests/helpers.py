@@ -77,7 +77,10 @@ def section_polygons(stl, z):
     section = mesh.section(plane_origin=[0, 0, z], plane_normal=[0, 0, 1])
     if section is None:
         return []
-    planar, _ = section.to_2D()
+    import numpy as np
+    to_xy = np.eye(4)
+    to_xy[2, 3] = -z   # keep the world X/Y frame
+    planar, _ = section.to_2D(to_2D=to_xy)
     return list(planar.polygons_full)
 
 

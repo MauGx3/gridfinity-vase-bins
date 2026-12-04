@@ -61,6 +61,25 @@ Layer height is capped at 0.3 mm by default. Thicker layers turn the angled face
 the feet into steps that can stop the bin seating in the baseplate. The script warns
 above 0.4 mm.
 
+## Carry handles
+
+Set `handles = true` to add a finger pocket on each of two opposite walls, so you can
+carry a bin level with one hand on each side. Each pocket dips inward with 45° slopes
+above and below it, so the bin still prints as one spiral, and the footprint doesn't change.
+
+- **Which walls:** `handle_ends = "short"` puts the pockets on the walls across the
+  bin's longer axis (the X walls on a square bin). `long` uses the other pair.
+- **Width:** up to 80 mm, always 8 mm clear of the corners. A wall one cell long gets
+  25.5 mm (two fingers), two cells 67.5 mm, three or more 80 mm.
+- **Height:** a full pocket (22 mm tall, 9 mm deep) needs a bin 5 units tall. At 4 units
+  the pocket is shallower. Below that the script stops with an error giving the minimum
+  `height_units`.
+- **Placement:** the pocket's top stays 5 mm below the rim, so stacked bins still rest on
+  an unbroken edge.
+- **Inside the bin:** each pocket shows as a bump up to 9 mm deep on the inside of the wall.
+- The slicer settings don't change. The console also echoes `handle_height` and
+  `handle_depth`.
+
 ## Parameters
 
 | Parameter | What it does |
@@ -73,6 +92,8 @@ above 0.4 mm.
 | `foot_wall_lines` | Thickness of the hollow feet's walls, in line widths (default 2) |
 | `solid_feet` | Print the feet solid instead of hollow (more filament, simpler bridging) |
 | `base_style` | `printed` for now; a pure vase-mode base is planned |
+| `handles` | Add carry finger pockets (see Carry handles) |
+| `handle_ends` | `short` or `long`: which pair of walls gets the pockets |
 
 Bad inputs stop the render with a `GVB error:` message. Risky ones print a `GVB warning:`.
 
@@ -81,7 +102,7 @@ Bad inputs stop the render with a `GVB error:` message. Risky ones print a `GVB 
 - **Stacking is best-effort.** There's no formed stacking lip: a bin on top rests on
   the rim of the one below, which is fine for small, light bins. The rim height is set
   so stacked bins sit about 7 mm per unit apart (within about one layer).
-- No dividers, magnet holes or label tabs yet.
+- No dividers, magnet holes or label tabs yet. Carry handles are finger pockets, not see-through holes.
 - 0.4 mm prints and seats, but its 0.5 mm wall is thin.
 
 ## MakerWorld notes
