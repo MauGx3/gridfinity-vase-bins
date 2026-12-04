@@ -1,0 +1,61 @@
+"""Helpers that drive the OpenSCAD CLI for the test suite."""
+import json
+import re
+import subprocess
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SCAD = ROOT / "gridfinity_vase_bin.scad"
+OPENSCAD = "openscad"
+
+
+def _define_value(value):
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, str):
+        return json.dumps(value)
+    return repr(value)
+
+
+def scad_run(defines, out=None, top=None, timeout=600):
+    """Run OpenSCAD on SCAD (or on a temp file that `use`s SCAD and contains `top`).
+
+    `out` None means an echo-only run. Never raises on OpenSCAD failure.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        src = SCAD
+        if top is not None:
+            src = tmp / "top.scad"
+            src.write_text(f"use <{SCAD}>\n{top}\n")
+        target = Path(out) if out is not None else tmp / "run.echo"
+        cmd = [OPENSCAD, "-o", str(target)]
+        for name, value in (defines or {}).items():
+            cmd += ["-D", f"{name}={_define_value(value)}"]
+        cmd.append(str(src))
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        if target.suffix == ".echo" and target.exists():
+            # OpenSCAD writes echoes to the .echo file as well as stderr; keep both.
+            result.stderr += "\n" + target.read_text()
+        return result
+
+
+def echoes(result):
+    """The ECHO: lines of a run, without duplicates, in order."""
+    seen, lines = set(), []
+    for line in result.stderr.splitlines():
+        if line.startswith("ECHO:") and line not in seen:
+            seen.add(line)
+            lines.append(line)
+    return lines
+
+
+def scad_eval(expr):
+    """Evaluate an OpenSCAD expression with the main file's functions in scope."""
+    result = scad_run({}, None, top=f"echo(GVB_RESULT={expr});")
+    for line in echoes(result):
+        m = re.match(r"ECHO: GVB_RESULT = (.*)$", line)
+        if m:
+            return json.loads(m.group(1))
+    raise AssertionError(f"no GVB_RESULT for {expr!r}:\n{result.stderr}")

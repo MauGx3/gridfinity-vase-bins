@@ -1,0 +1,5 @@
+__pycache__/
+*.stl
+out/
+.pytest_cache/
+.superpowers/

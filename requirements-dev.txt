@@ -1,0 +1,7 @@
+# OpenSCAD CLI: tested with OpenSCAD 2021.01 (Ubuntu package `openscad`)
+pytest
+trimesh
+shapely
+numpy
+rtree
+manifold3d
