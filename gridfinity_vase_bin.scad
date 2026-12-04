@@ -242,3 +242,27 @@ module gvb_bin(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
     translate([0, 0, z_floor - GVB_SLICE]) linear_extrude(z_top - z_floor + GVB_SLICE)
         gvb_rounded_rect(gvb_outline_size(grid_x, grid_y), gvb_top_radius());
 }
+
+// === test helpers ===
+
+// Height of the seated bin's bottom above this bin's bottom.
+function gvb_seat_pitch(height_units, w, first, layer) =
+    gvb_z_top(height_units, w, first, layer) - (gvb_foot_height() - w);
+
+// The bin as vase mode prints it: hollow above z_floor with a wall of width w.
+// Used only by tests (virtual stacking, overlap checks).
+module gvb_as_printed(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
+                      first_layer_height, foot_wall_lines, solid_feet, base_style) {
+    w = gvb_line_width(nozzle, line_width);
+    layer = gvb_layer_height(nozzle, layer_height);
+    first = gvb_first_layer(layer, first_layer_height);
+    z_floor = gvb_base_z_floor(base_style, first, layer);
+    z_top = gvb_z_top(height_units, w, first, layer);
+    outline = gvb_outline_size(grid_x, grid_y);
+    difference() {
+        gvb_bin(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
+                first_layer_height, foot_wall_lines, solid_feet, base_style);
+        translate([0, 0, z_floor]) linear_extrude(z_top - z_floor + 1)
+            offset(delta = -w) gvb_rounded_rect(outline, gvb_top_radius());
+    }
+}
