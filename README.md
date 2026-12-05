@@ -112,6 +112,31 @@ and every slope is 45°.
 - The console also echoes `stack_pitch`, `lip_start` (where the step-in starts) and
   `lip_opening`. Very wide lines (around 2 mm) leave no seat and stop with a `GVB error:`.
 
+## Magnet holes
+
+Set `magnet_holes = true` to add 4 magnet pockets to the bottom of each foot, for
+6 × 2 mm magnets and magnetic baseplates. Size and layout follow
+gridfinity-rebuilt-openscad: 6.5 mm across, 2.4 mm deep, 13 mm out from each cell's
+centre in X and Y.
+
+- **Where:** the holes are in the base, which prints as normal layers, so vase mode
+  isn't affected. The spiral wall above the floor is unchanged.
+- **Hollow feet:** each hole gets a solid boss inside the hollow foot, with 3 solid
+  layers over the hole so its bridged roof prints cleanly. With `solid_feet = true`
+  the holes are simply cut out.
+- **Fit (press fit vs glue):** 6.5 mm is a loose fit: drop the magnet in with a dab of
+  glue (CA or epoxy). For a press fit, try about 6.1–6.2 mm, after a test print: how
+  tight it ends up depends on your printer, nozzle and filament. Check the magnets'
+  polarity matches the baseplate before the glue sets.
+- **Depth:** 2.4 mm suits 2 mm magnets. The hole top is rounded up to a whole layer.
+  The script stops with a `GVB error:` if the hole is too wide for the foot (its edge
+  must stay at least one line width inside the foot's bottom edge; about 7.5 mm max at
+  a 1.05 mm line width) or too deep to leave the 3-layer roof below the floor (about
+  4.8 mm max with hollow feet at 0.4 mm layers). Both messages give the largest value
+  that fits.
+- The slicer settings don't change. The console also echoes `magnet_holes` (the
+  count), `magnet_diameter`, `magnet_depth` and `magnet_roof_top`.
+
 ## Parameters
 
 | Parameter | What it does |
@@ -126,6 +151,8 @@ and every slope is 45°.
 | `base_style` | `printed` for now; a pure vase-mode base is planned |
 | `handles` | Add carry finger pockets (see Carry handles) |
 | `handle_ends` | `short` or `long`: which pair of walls gets the pockets |
+| `magnet_holes` | Add 4 magnet holes per cell in the feet (see Magnet holes) |
+| `magnet_diameter`, `magnet_depth` | Hole size in mm (default 6.5 × 2.4, for 6 × 2 mm magnets) |
 | `stacking_lip` | Form a stacking socket at the top of the wall (see Stacking lip) |
 
 Bad inputs stop the render with a `GVB error:` message. Risky ones print a `GVB warning:`.
@@ -137,7 +164,10 @@ Bad inputs stop the render with a `GVB error:` message. Risky ones print a `GVB 
   stacked bins sit about 7 mm per unit apart (within about one layer). Turn on
   `stacking_lip` for a formed socket at exactly 7 mm per unit; it narrows the top
   opening by about 2.95 mm per side and isn't print-tested yet.
-- No dividers, magnet holes or label tabs yet. Carry handles are finger pockets, not see-through holes.
+- No dividers or label tabs yet. Carry handles are finger pockets, not see-through holes.
+- Magnet holes are plain glue-in pockets: no screw holes, crush ribs or side-insert
+  ("refined") holes. They are not print-tested yet; the press-fit diameter needs a test
+  print on your printer.
 - 0.4 mm prints and seats, but its 0.5 mm wall is thin.
 
 ## MakerWorld notes

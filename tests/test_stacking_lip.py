@@ -148,7 +148,7 @@ def overlap(tmp_path, args, dz, dx=0.0):
     return 0.0 if m.is_empty else abs(m.volume)
 
 
-LIP3 = '1, 1, 3, 0.8, 0, 0, 0, 2, false, "printed", false, "short", true'
+LIP3 = '1, 1, 3, 0.8, 0, 0, 0, 2, false, "printed", false, "short", stacking_lip=true'
 
 # The modelled foot is up to GVB_SLICE (0.01 mm) fatter than nominal on its
 # chamfers (it is a hull of slabs placed inside each segment), while the lip
@@ -180,7 +180,7 @@ def test_lip_holds_the_bin_sideways(tmp_path):     # a straight rim would let it
 
 @pytest.mark.slow
 def test_handles_and_lip_stack_2x1(tmp_path):
-    args = '2, 1, 5, 0.8, 0, 0, 0, 2, false, "printed", true, "short", true'
+    args = '2, 1, 5, 0.8, 0, 0, 0, 2, false, "printed", true, "short", stacking_lip=true'
     assert overlap(tmp_path, args, 35 + SLICE) < 0.5
 
 
@@ -192,7 +192,7 @@ def test_handles_with_lip(tmp_path):
     assert not p.contains(Point(20.75 - 0.3, 0)) and p.contains(Point(20.75 - 0.8, 0))
     p = section_polygons(out, 32.8)[0]           # flat band between pocket and lip: full wall
     assert p.contains(Point(20.75 - 0.05, 0))
-    args = '1, 1, 5, 0.8, 0, 0, 0, 2, false, "printed", true, "short", true'
+    args = '1, 1, 5, 0.8, 0, 0, 0, 2, false, "printed", true, "short", stacking_lip=true'
     assert overlap(tmp_path, args, 35 + SLICE) < 0.5
 
 

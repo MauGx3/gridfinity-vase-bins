@@ -63,7 +63,7 @@ def test_pitch_with_lip_is_exact(u):
 
 
 def test_stub_base_keeps_lip_rim_and_pitch(tmp_path):
-    r = scad_run({}, tmp_path / "s.stl", top='gvb_bin(1,1,2,0.8,0,0,0,2,false,"stub",false,"short",true);')
+    r = scad_run({}, tmp_path / "s.stl", top='gvb_bin(1,1,2,0.8,0,0,0,2,false,"stub",false,"short",stacking_lip=true);')
     assert r.returncode == 0, r.stderr
     assert scad_setting_from(r, "z_top") == scad_setting({"height_units": 2, "stacking_lip": True}, "z_top")
     assert scad_setting_from(r, "stack_pitch") == "14"

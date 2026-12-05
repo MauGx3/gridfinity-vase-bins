@@ -42,6 +42,14 @@ handles = false;
 // Which walls: short = across the longer axis (X walls on square bins)
 handle_ends = "short"; // [short, long]
 
+/* [Magnets] */
+// Magnet holes in the bottom of each foot, 4 per cell (for 6x2 mm magnets)
+magnet_holes = false;
+// Hole diameter (mm). 6.5 = loose fit for glue; try about 6.1-6.2 for a press fit
+magnet_diameter = 6.5;
+// Hole depth (mm). 2.4 = a 2 mm magnet plus 0.4 mm clearance
+magnet_depth = 2.4;
+
 /* [Stacking lip] */
 // Formed socket at the top: the bin above drops its feet in and stays put. Narrows the top opening by about 2.95 mm per side
 stacking_lip = false;
@@ -49,7 +57,8 @@ stacking_lip = false;
 /* [Hidden] */
 gvb_bin(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
         first_layer_height, foot_wall_lines, solid_feet, base_style,
-        handles, handle_ends, stacking_lip);
+        handles, handle_ends, magnet_holes, magnet_diameter, magnet_depth,
+        stacking_lip);
 
 // === functions ===
 
@@ -213,7 +222,9 @@ function _gvb_cell_centres(grid_x, grid_y) = [
 ];
 
 // The base solid from z 0 to gvb_base_z_floor(style, ...), centred in XY.
-module gvb_base(style, grid_x, grid_y, w, foot_wall_lines, first, layer, solid_feet) {
+// Magnet holes apply to the printed style only (stub is a test-only block).
+module gvb_base(style, grid_x, grid_y, w, foot_wall_lines, first, layer, solid_feet,
+                magnet_holes = false, magnet_diameter = 6.5, magnet_depth = 2.4) {
     z_floor = gvb_base_z_floor(style, first, layer);
     outline = gvb_outline_size(grid_x, grid_y);
     if (style == "stub") {
@@ -228,11 +239,90 @@ module gvb_base(style, grid_x, grid_y, w, foot_wall_lines, first, layer, solid_f
                 translate([0, 0, z_join]) linear_extrude(z_floor - z_join)
                     gvb_rounded_rect(outline, gvb_top_radius());
             }
-            if (hollow)
+            if (hollow && !magnet_holes)
                 for (c = _gvb_cell_centres(grid_x, grid_y))
                     translate([c[0], c[1], 0]) _gvb_cavity(w, foot_wall_lines, first, layer, z_floor);
+            if (hollow && magnet_holes)
+                for (c = _gvb_cell_centres(grid_x, grid_y))
+                    translate([c[0], c[1], 0]) difference() {   // leave a solid boss around each hole
+                        _gvb_cavity(w, foot_wall_lines, first, layer, z_floor);
+                        _gvb_magnet_bosses(magnet_diameter, magnet_depth, w, foot_wall_lines, first, layer);
+                    }
+            if (magnet_holes)
+                for (c = _gvb_cell_centres(grid_x, grid_y))
+                    translate([c[0], c[1], 0]) _gvb_magnet_holes(magnet_diameter, magnet_depth, first, layer);
         }
     }
+}
+
+// === magnets ===
+// Optional magnet holes in the bottom of each foot, 4 per cell, opening downward.
+// Size and spacing follow gridfinity-rebuilt-openscad src/core/standard.scad and base.scad:
+// MAGNET_HOLE_RADIUS = 6.5 / 2, MAGNET_HOLE_DEPTH = 2 + 2 * 0.2 = 2.4, holes at
+// foot bottom (35.6) / 2 - HOLE_DISTANCE_FROM_BOTTOM_EDGE (4.8) = 13 mm from the cell centre.
+// The base prints as normal layers, so the vase rule doesn't apply here. In a hollow
+// foot each hole gets a solid boss from z 0 to the hole top + GVB_CEILING_LAYERS layers.
+
+GVB_MAGNET_OFFSET = 13;     // hole centre, +-X and +-Y from the cell centre
+GVB_MAGNET_FN = 48;         // polygon sides; circumscribed, so the flats are at the nominal size
+
+function _gvb_foot_bottom_half() = (gvb_pitch() - gvb_cell_gap()) / 2 - 2.95;   // 17.8
+
+// Hole top, snapped up to a layer boundary so the hole is at least magnet_depth deep.
+function gvb_magnet_hole_top(depth, first, layer) = gvb_snap_up(depth, first, layer);
+
+// Top of the solid over the hole: GVB_CEILING_LAYERS layers above the bridged hole top.
+function gvb_magnet_roof_top(depth, first, layer) =
+    gvb_magnet_hole_top(depth, first, layer) + GVB_CEILING_LAYERS * layer;
+
+// Highest the roof may reach: the bin floor (solid feet), or the bottom of the
+// foot's bridged ceiling (hollow feet), so a boss never cuts into that ceiling.
+function gvb_magnet_roof_limit(hollow, z_floor, layer) =
+    hollow ? z_floor - GVB_CEILING_LAYERS * layer : z_floor;
+
+// Boss radius around a hole: the hole plus foot_wall_lines lines.
+function gvb_magnet_boss_r(diameter, w, foot_wall_lines) = diameter / 2 + foot_wall_lines * w;
+
+// Hole edge to the foot's bottom outline (inset 2.95); must be at least one line width.
+function gvb_magnet_edge_margin(diameter) =
+    _gvb_foot_bottom_half() - GVB_MAGNET_OFFSET - diameter / 2;
+
+function gvb_magnet_errors(magnet_holes, diameter, depth, w, first, layer, z_floor, hollow) =
+    !magnet_holes ? [] : [
+        if (!is_num(diameter) || diameter <= 0)
+            str("GVB error: magnet_diameter must be over 0 mm (got ", diameter, ")"),
+        if (!is_num(depth) || depth <= 0)
+            str("GVB error: magnet_depth must be over 0 mm (got ", depth, ")"),
+        if (is_num(diameter) && diameter > 0 && gvb_magnet_edge_margin(diameter) < w - GVB_EPS)
+            str("GVB error: magnet_diameter ", diameter, " mm leaves under one line width (", w,
+                " mm) between the hole and the edge of the foot; use ",
+                _gvb_r2(2 * (_gvb_foot_bottom_half() - GVB_MAGNET_OFFSET - w)), " mm or less"),
+        if (is_num(depth) && depth > 0 && gvb_magnet_roof_top(depth, first, layer)
+                > gvb_magnet_roof_limit(hollow, z_floor, layer) + GVB_EPS)
+            str("GVB error: magnet_depth ", depth, " mm leaves no room for a ", GVB_CEILING_LAYERS,
+                "-layer roof over the hole below the ", hollow ? "hollow foot's ceiling" : "bin floor",
+                "; use ", _gvb_r2(gvb_magnet_roof_limit(hollow, z_floor, layer) - GVB_CEILING_LAYERS * layer),
+                " mm or less"),
+    ];
+
+function _gvb_magnet_spots() = [
+    for (sx = [-1, 1], sy = [-1, 1]) [sx * GVB_MAGNET_OFFSET, sy * GVB_MAGNET_OFFSET]
+];
+
+// The 4 holes of one cell, centred, open at the bottom (start below z 0).
+module _gvb_magnet_holes(diameter, depth, first, layer) {
+    zt = gvb_magnet_hole_top(depth, first, layer);
+    r = diameter / 2 / cos(180 / GVB_MAGNET_FN);
+    for (p = _gvb_magnet_spots())
+        translate([p[0], p[1], -1]) cylinder(r = r, h = zt + 1, $fn = GVB_MAGNET_FN);
+}
+
+// The 4 solid bosses of one cell, taken out of the cavity, from below z 0 to the roof top.
+module _gvb_magnet_bosses(diameter, depth, w, foot_wall_lines, first, layer) {
+    for (p = _gvb_magnet_spots())
+        translate([p[0], p[1], -1])
+            cylinder(r = gvb_magnet_boss_r(diameter, w, foot_wall_lines),
+                     h = gvb_magnet_roof_top(depth, first, layer) + 1, $fn = GVB_MAGNET_FN);
 }
 
 // === handles ===
@@ -416,15 +506,21 @@ module _gvb_echo_settings(w, layer, first, bottom_layers, z_floor, z_top) {
 
 module gvb_bin(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
                first_layer_height, foot_wall_lines, solid_feet, base_style,
-               handles = false, handle_ends = "short", stacking_lip = false) {
+               handles = false, handle_ends = "short",
+               magnet_holes = false, magnet_diameter = 6.5, magnet_depth = 2.4,
+               stacking_lip = false) {
     w = gvb_line_width(nozzle, line_width);
     layer = gvb_layer_height(nozzle, layer_height);
     first = gvb_first_layer(layer, first_layer_height);
     z_floor_ = gvb_base_z_floor(base_style, first, layer);
+    magnets = magnet_holes && base_style != "stub";
+    hollow = !solid_feet && _gvb_cavity_fits(w, foot_wall_lines);
     errs = concat(gvb_errors(grid_x, grid_y, height_units, nozzle, w,
                              gvb_base_size_ok(base_style, grid_x, grid_y)),
                   gvb_handle_errors(handles, handle_ends, height_units, w, first, layer, z_floor_,
                                     stacking_lip),
+                  gvb_magnet_errors(magnets, magnet_diameter, magnet_depth, w, first, layer,
+                                    z_floor_, hollow),
                   gvb_lip_errors(stacking_lip, height_units, w, first, layer));
     assert(len(errs) == 0, _gvb_join(errs));
     for (msg = gvb_warnings(nozzle, w, layer)) echo(msg);
@@ -443,7 +539,14 @@ module gvb_bin(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
         echo(str("GVB_SETTING lip_start=", gvb_lip_z_start(height_units, w)));
         echo(str("GVB_SETTING lip_opening=", op[0], "x", op[1]));
     }
-    gvb_base(base_style, grid_x, grid_y, w, foot_wall_lines, first, layer, solid_feet);
+    if (magnets) {
+        echo(str("GVB_SETTING magnet_holes=", 4 * grid_x * grid_y));
+        echo(str("GVB_SETTING magnet_diameter=", magnet_diameter));
+        echo(str("GVB_SETTING magnet_depth=", gvb_magnet_hole_top(magnet_depth, first, layer)));
+        echo(str("GVB_SETTING magnet_roof_top=", gvb_magnet_roof_top(magnet_depth, first, layer)));
+    }
+    gvb_base(base_style, grid_x, grid_y, w, foot_wall_lines, first, layer, solid_feet,
+             magnets, magnet_diameter, magnet_depth);
     difference() {
         if (stacking_lip)
             gvb_lip_wall(grid_x, grid_y, height_units, w, first, layer, z_floor);
@@ -465,7 +568,9 @@ function gvb_seat_pitch(height_units, w, first, layer, lip = false) =
 // Used only by tests (virtual stacking, overlap checks).
 module gvb_as_printed(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
                       first_layer_height, foot_wall_lines, solid_feet, base_style,
-                      handles = false, handle_ends = "short", stacking_lip = false) {
+                      handles = false, handle_ends = "short",
+                      magnet_holes = false, magnet_diameter = 6.5, magnet_depth = 2.4,
+                      stacking_lip = false) {
     w = gvb_line_width(nozzle, line_width);
     layer = gvb_layer_height(nozzle, layer_height);
     first = gvb_first_layer(layer, first_layer_height);
@@ -476,7 +581,8 @@ module gvb_as_printed(grid_x, grid_y, height_units, nozzle, line_width, layer_he
     difference() {
         gvb_bin(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
                 first_layer_height, foot_wall_lines, solid_feet, base_style,
-                handles, handle_ends, stacking_lip);
+                handles, handle_ends, magnet_holes, magnet_diameter, magnet_depth,
+                stacking_lip);
         difference() {
             if (stacking_lip)
                 _gvb_lip_hollow(grid_x, grid_y, height_units, w, first, layer, z_floor);
