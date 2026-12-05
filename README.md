@@ -89,6 +89,31 @@ above and below it, so the bin still prints as one spiral, and the footprint doe
 - The slicer settings don't change. The console also echoes `handle_height` and
   `handle_depth`.
 
+## Scoop
+
+Set `scoop = true` to curve the inside of one wall up from the floor, so small parts
+slide out with a finger instead of hiding in the corner. Vase mode has no separate
+inside fillet: the wall itself leans. At the floor the chosen wall starts moved in by
+the scoop depth and rises to the full outline along a concave curve.
+
+- **Shape:** a 45° chamfer at the bottom that blends into a quarter-circle arc (radius
+  twice the depth) ending vertical. The wall never leans flatter than 45°, so it prints
+  without support. It rises about 1.83 × the depth.
+- **Which wall:** `scoop_wall = "front"` (−Y, the default), `back` (+Y), `left` (−X) or `right` (+X).
+- **Depth:** `scoop_depth = 0` picks it for you: a third of the space between the floor
+  and the rim clearance, at most 7.5 mm (about 13.7 mm of rise). That gives 1.8 mm at
+  2 units, 4.2 mm at 3 units, 6.5 mm at 4 units and 7.5 mm from 5 units up (0.8 mm nozzle).
+  Set a number to choose it yourself; it must stay below the 5 mm rim clearance and at
+  most a third of the bin's size across that wall.
+- **Outside:** the base stays full size, so a small ledge (as wide as the depth) shows on
+  the outside of that wall, just above the feet.
+- **With handles:** if the pockets land on the scoop's wall (for example `scoop_wall =
+  "front"` with `handle_ends = "long"` on a square bin), the scoop has to fit below the
+  pocket. Auto depth shrinks to fit; if less than 1.5 mm fits, or your depth doesn't fit,
+  the script stops with an error saying what to change (usually `height_units` 6 or more).
+  Pockets on the other walls don't affect the scoop.
+- The console echoes `scoop_depth` and `scoop_rise`. The slicer settings don't change.
+
 ## Parameters
 
 | Parameter | What it does |
@@ -103,6 +128,9 @@ above and below it, so the bin still prints as one spiral, and the footprint doe
 | `base_style` | `printed` for now; a pure vase-mode base is planned |
 | `handles` | Add carry finger pockets (see Carry handles) |
 | `handle_ends` | `short` or `long`: which pair of walls gets the pockets |
+| `scoop` | Curve one wall up from the floor for scooping parts (see Scoop) |
+| `scoop_wall` | `front` (−Y), `back`, `left` or `right` |
+| `scoop_depth` | How far in the wall starts at the floor, mm. 0 = auto |
 
 Bad inputs stop the render with a `GVB error:` message. Risky ones print a `GVB warning:`.
 
@@ -112,6 +140,9 @@ Bad inputs stop the render with a `GVB error:` message. Risky ones print a `GVB 
   the rim of the one below, which is fine for small, light bins. The rim height is set
   so stacked bins sit about 7 mm per unit apart (within about one layer).
 - No dividers, magnet holes or label tabs yet. Carry handles are finger pockets, not see-through holes.
+- The scoop is on one wall only, and it is a lean of the wall, not a true fillet: its
+  bottom starts at 45°, never flat, and it leaves a small ledge outside that wall. A scoop
+  and handle pockets on the same wall need a tall bin (6 units for a useful scoop).
 - 0.4 mm prints and seats, but its 0.5 mm wall is thin.
 
 ## MakerWorld notes
