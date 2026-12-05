@@ -52,3 +52,18 @@ def test_stub_base_keeps_rim_and_pitch(tmp_path):    # provision for pure vase
     assert r.returncode == 0, r.stderr
     assert scad_setting_from(r, "z_floor") == "10"
     assert scad_setting_from(r, "z_top") == scad_setting({"height_units": 2}, "z_top")
+
+
+# --- with the stacking lip (see test_stacking_lip.py for the geometry) ---
+
+@pytest.mark.parametrize("u", [2, 3, 4])
+def test_pitch_with_lip_is_exact(u):
+    assert scad_eval(f"gvb_seat_pitch({u}, 1.05, 0.4, 0.4, true)") == pytest.approx(7 * u, abs=1e-9)
+    assert scad_eval(f"gvb_seat_pitch({u}, 0.5, 0.2, 0.2, true)") == pytest.approx(7 * u, abs=1e-9)
+
+
+def test_stub_base_keeps_lip_rim_and_pitch(tmp_path):
+    r = scad_run({}, tmp_path / "s.stl", top='gvb_bin(1,1,2,0.8,0,0,0,2,false,"stub",false,"short",stacking_lip=true);')
+    assert r.returncode == 0, r.stderr
+    assert scad_setting_from(r, "z_top") == scad_setting({"height_units": 2, "stacking_lip": True}, "z_top")
+    assert scad_setting_from(r, "stack_pitch") == "14"
