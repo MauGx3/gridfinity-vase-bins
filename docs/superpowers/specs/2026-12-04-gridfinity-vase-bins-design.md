@@ -96,7 +96,7 @@ The user picked **1, in OpenSCAD**.
 | `height_units` | 4 | integer ≥ 2; 7 mm per unit |
 | `nozzle` | 0.8 | 0.4 / 0.6 / 0.8 / 1.0; used for defaults and checks |
 | `line_width` | 0 = auto | auto: 0.4→0.5, 0.6→0.8, 0.8→1.05, 1.0→1.3 *(Claude's call: about 1.3 × nozzle, matching the proven 0.8 mm / 1.05 mm setup)* |
-| `layer_height` | 0 = auto | auto: half the nozzle, capped at 0.3 mm *(Claude's call)* |
+| `layer_height` | 0 = auto | auto: half the nozzle, capped at 0.4 mm *(changed 2026-12-05 from 0.3 to match Bambu Studio's 0.40 mm default for a 0.8 nozzle)* |
 | `first_layer_height` | 0 = same as layer height | |
 | `foot_wall_lines` | 2 | wall of the hollow feet, in line widths |
 | `solid_feet` | false | fallback for approach 2 |
@@ -167,8 +167,9 @@ covers every bin.
   fix)*: the chamfers have ~0.35 mm horizontal clearance, and layer steps take up
   to half a layer on each side. Warn when `layer_height / 2 + 0.1 > 0.3`
   (assumes a baseplate printed at 0.2 mm), i.e. above 0.4 mm. The auto layer
-  height becomes half the nozzle size, capped at 0.3 mm. That matches the proven
-  0.8 mm / 0.3 mm setup.
+  height becomes half the nozzle size, capped at 0.4 mm, the most this check
+  allows *(changed 2026-12-05 from 0.3 mm: Bambu Studio's default for a 0.8 mm
+  nozzle is 0.40 mm, and the geometry tests pass at 0.4 mm)*.
 - `grid_x`, `grid_y`, `height_units` are integers in range.
 
 ### Provision for a later pure vase-mode version (requested by the user)

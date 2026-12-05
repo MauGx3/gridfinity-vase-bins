@@ -27,12 +27,12 @@ def test_settings_echo_default():
     s = settings(scad_run({}, None))
     assert s["spiral_vase"] == "on"
     assert s["line_width"] == "1.05"
-    assert s["layer_height"] == "0.3"
-    assert s["first_layer_height"] == "0.3"
-    assert s["bottom_shell_layers"] == "24"
+    assert s["layer_height"] == "0.4"
+    assert s["first_layer_height"] == "0.4"
+    assert s["bottom_shell_layers"] == "18"
     assert s["bottom_shell_thickness"] == "0"
     assert float(s["z_floor"]) == pytest.approx(7.2)
-    assert float(s["z_top"]) == pytest.approx(31.8)
+    assert float(s["z_top"]) == pytest.approx(31.6)
 
 
 def test_readable_instructions_name_the_settings():
@@ -42,7 +42,20 @@ def test_readable_instructions_name_the_settings():
 
 def test_bottom_layers_independent_of_size():
     n = {scad_setting({"grid_x": gx, "grid_y": gy}, "bottom_shell_layers") for gx, gy in [(1, 1), (4, 3), (8, 8)]}
-    assert n == {"24"}
+    assert n == {"18"}
+
+
+@pytest.mark.parametrize("layer,bottom", [(0.2, "35"), (0.3, "24"), (0.4, "18")])
+def test_bottom_layers_per_layer_height(layer, bottom):
+    # The counts the README and header comment list for each layer height.
+    s = settings(scad_run({"layer_height": layer}, None))
+    assert s["bottom_shell_layers"] == bottom
+
+
+def test_0_4_layers_no_warning_on_0_8_nozzle():
+    # Bambu Studio's default for a 0.8 nozzle is 0.40 mm layers.
+    lines = echoes(scad_run({"nozzle": 0.8, "layer_height": 0.4}, None))
+    assert not any("GVB warning" in line for line in lines)
 
 
 def test_invalid_input_fails_with_message(tmp_path):

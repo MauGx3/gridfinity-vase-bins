@@ -18,7 +18,7 @@
 - Bin outline: (42·X − 0.5) × (42·Y − 0.5), radius 3.75.
 - `w` is the line width. Errors: `w < nozzle` or `w ≥ 2.15`. Warning: `w > 1.6 × nozzle`.
 - Auto line width: 0.4→0.5, 0.6→0.8, 0.8→1.05, 1.0→1.3, any other nozzle → 1.3 × nozzle rounded to 0.01.
-- Auto layer height: min(nozzle / 2, 0.3). Auto first layer = layer height. Warning when `layer_height > 0.4`.
+- Auto layer height: min(nozzle / 2, 0.3). *(Later raised to 0.4; see the spec. The test code below shows the original 0.3 values.)* Auto first layer = layer height. Warning when `layer_height > 0.4`.
 - `z_join` = first layer boundary ≥ 4.75. `z_floor` = first layer boundary ≥ 7. `z_top` = layer boundary nearest to `7·height_units + 4.75 − w`. Layer boundaries are `first + k·layer` (k ≥ 0).
 - Bottom shell layers N = 1 + round((z_floor − first) / layer).
 - Foot cavity: 1-layer solid floor (up to `first`), side walls ≥ `foot_wall_lines × w`, ceiling ≥ 2 layers.

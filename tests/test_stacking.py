@@ -33,22 +33,22 @@ def test_as_printed_wall_is_line_width(tmp_path):
 
 
 def test_pitch_is_nominal():
-    p = scad_eval("gvb_seat_pitch(2, 1.05, 0.3, 0.3)")
-    assert abs(p - 14) <= 0.15 + 1e-6               # within half a layer
+    p = scad_eval("gvb_seat_pitch(2, 1.05, 0.4, 0.4)")
+    assert abs(p - 14) <= 0.2 + 1e-6                # within half a layer (0.4 mm auto)
 
 
 def test_seated_bin_does_not_overlap(tmp_path):
-    p = scad_eval("gvb_seat_pitch(2, 1.05, 0.3, 0.3)")
+    p = scad_eval("gvb_seat_pitch(2, 1.05, 0.4, 0.4)")
     assert overlap_volume(tmp_path, p) < 0.5         # mm^3, line contact only
 
 
 def test_lower_seat_would_collide(tmp_path):         # proves real contact
-    p = scad_eval("gvb_seat_pitch(2, 1.05, 0.3, 0.3)")
-    assert overlap_volume(tmp_path, p - 0.3) > 5
+    p = scad_eval("gvb_seat_pitch(2, 1.05, 0.4, 0.4)")
+    assert overlap_volume(tmp_path, p - 0.4) > 5
 
 
 def test_stub_base_keeps_rim_and_pitch(tmp_path):    # provision for pure vase
     r = scad_run({}, tmp_path / "s.stl", top='gvb_bin(1,1,2,0.8,0,0,0,2,false,"stub");')
     assert r.returncode == 0, r.stderr
-    assert scad_setting_from(r, "z_floor") == "10.2"
+    assert scad_setting_from(r, "z_floor") == "10"
     assert scad_setting_from(r, "z_top") == scad_setting({"height_units": 2}, "z_top")

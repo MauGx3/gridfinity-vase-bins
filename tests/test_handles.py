@@ -60,7 +60,8 @@ def test_handles_off_unchanged(tmp_path):
     # Must fail if pockets leak into the default path: check the walls directly
     # and pin the volume rendered before handles existed (main 4bb06b7).
     out = tmp_path / "base.stl"
-    assert scad_run({"grid_x": 2, "grid_y": 1, "height_units": 5}, out).returncode == 0
+    # Pinned at 0.3 mm layers, the auto value when the volume was recorded.
+    assert scad_run({"grid_x": 2, "grid_y": 1, "height_units": 5, "layer_height": 0.3}, out).returncode == 0
     p = section_polygons(out, 22.8)[0]
     for pt in [(40.5, 0), (-40.5, 0), (0, 19.5), (0, -19.5)]:
         assert p.contains(Point(*pt))
@@ -106,7 +107,7 @@ def test_too_short_fails(tmp_path):
 
 def test_stacking_unchanged_with_handles(tmp_path):
     args = '1, 1, 5, 0.8, 0, 0, 0, 2, false, "printed", true, "short"'
-    pitch = scad_eval("gvb_seat_pitch(5, 1.05, 0.3, 0.3)")      # z_top 38.7 -> 35.0
+    pitch = scad_eval("gvb_seat_pitch(5, 1.05, 0.4, 0.4)")      # auto 0.4 mm layers
     out = tmp_path / "x.stl"
     r = scad_run({}, out, top=f"intersection() {{ gvb_as_printed({args}); "
                               f"translate([0,0,{pitch}]) gvb_as_printed({args}); }}")
