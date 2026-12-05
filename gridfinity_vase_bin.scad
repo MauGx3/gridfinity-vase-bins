@@ -42,10 +42,24 @@ handles = false;
 // Which walls: short = across the longer axis (X walls on square bins)
 handle_ends = "short"; // [short, long]
 
+/* [Dividers (EXPERIMENTAL)] */
+// EXPERIMENTAL, not print-tested: check the slicer preview before printing.
+// Each divider is a fin the wall folds into through a thin slit, so the bin
+// still prints as one spiral. Keep the slicer's "Slice gap closing radius" at
+// its default (0.049 mm) or lower, or the slits close and the fins vanish.
+// Dividers splitting the X length into equal compartments (fins run along Y)
+dividers_x = 0; // [0:1:10]
+// Dividers splitting the Y length (fins run along X). One axis at a time
+dividers_y = 0; // [0:1:10]
+// Slit width (mm). 0 = auto (0.15)
+divider_slit = 0;
+// Clear opening between the two fin ends in the middle (mm). 0 = auto (2 line widths, min 2)
+divider_gap = 0;
+
 /* [Hidden] */
 gvb_bin(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
         first_layer_height, foot_wall_lines, solid_feet, base_style,
-        handles, handle_ends);
+        handles, handle_ends, dividers_x, dividers_y, divider_slit, divider_gap);
 
 // === functions ===
 
@@ -293,6 +307,136 @@ module gvb_handle_cutters(grid_x, grid_y, handle_ends, z_floor, z_top) {
     }
 }
 
+// === dividers (EXPERIMENTAL) ===
+// Vase mode can't print a free-standing inner wall (it adds an island). Instead
+// a thin slit is cut from the outside face inward: the slicer's one perimeter
+// runs in along one side of the slit and back out along the other, so the two
+// passes make a double-wall fin (2w + slit thick) inside the bin. Fins come in
+// from both opposite walls and stop divider_gap apart in the middle, so the
+// outline stays one loop. Slicers fill cracks narrower than 2x their "slice gap
+// closing radius" (default 0.049 mm in Bambu Studio, OrcaSlicer, PrusaSlicer),
+// so the slit must be wider than 0.098 mm, but much narrower than w so the
+// passes fuse. Fins stop GVB_HANDLE_RIM below the rim, clear of a stacked bin's feet.
+// Only z_floor / z_top are read.
+
+GVB_DIVIDER_SLIT = 0.15;            // auto slit: 1.5x the default closing width (2 x 0.049)
+GVB_SLICE_CLOSING_RADIUS = 0.049;   // slicer default (Bambu Studio, OrcaSlicer, PrusaSlicer)
+GVB_DIVIDER_MIN_CELL = 6;           // narrowest clear compartment
+
+function gvb_divider_slit(divider_slit) = divider_slit > 0 ? divider_slit : GVB_DIVIDER_SLIT;
+
+function gvb_divider_gap(divider_gap, w) = divider_gap > 0 ? divider_gap : _gvb_r2(max(2, 2 * w));
+
+// The axis that gets split ("x": fins run along Y, cut in from the +-Y walls), or "".
+function gvb_divider_axis(dividers_x, dividers_y) =
+    dividers_x > 0 ? "x" : dividers_y > 0 ? "y" : "";
+
+// [length split by the dividers, length the fins run along].
+function _gvb_divider_lengths(grid_x, grid_y, axis) =
+    let (size = gvb_outline_size(grid_x, grid_y))
+    axis == "x" ? [size[0], size[1]] : [size[1], size[0]];
+
+// Fin centres along the split axis: equal steps across the inside (length - 2w).
+function gvb_divider_positions(n, length, w) =
+    n < 1 ? [] : let (lin = length - 2 * w) [for (i = [1 : n]) -lin / 2 + i * lin / (n + 1)];
+
+// Slit depth from the outer face. The printed fin ends w past the slit tip,
+// so the two fin ends are exactly `gap` apart.
+function gvb_divider_depth(run_length, w, gap) = (run_length - gap - 2 * w) / 2;
+
+// Clear width of the narrowest compartment (between two fins, or fin and wall).
+function gvb_divider_cell(n, length, w, slit) = (length - 2 * w) / (n + 1) - 2 * w - slit;
+
+function gvb_divider_max(length, w, slit) =
+    max(0, floor((length - 2 * w) / (GVB_DIVIDER_MIN_CELL + 2 * w + slit) + GVB_EPS) - 1);
+
+// Fin top: GVB_HANDLE_RIM below the rim, snapped down to a layer boundary.
+function gvb_divider_top(z_top, first, layer) =
+    let (z = z_top - GVB_HANDLE_RIM) first + floor((z - first) / layer + GVB_EPS) * layer;
+
+// True when a fin would run into a handle pocket (or its wall).
+function gvb_divider_handle_clash(grid_x, grid_y, axis, n, w, slit, handle_ends, z_floor, z_top) =
+    let (prof = gvb_handle_profile(z_floor, z_top),
+         h_axis = gvb_handle_axis(grid_x, grid_y, handle_ends),
+         len_ = _gvb_divider_lengths(grid_x, grid_y, axis),
+         pos = gvb_divider_positions(n, len_[0], w),
+         half_fin = slit / 2 + w)
+    len(prof) != 2 || n < 1 ? false
+    : h_axis == axis
+        // pockets on the walls parallel to the fins: keep w clear of the pocket's wall
+        ? max([for (p = pos) abs(p)]) + half_fin > len_[0] / 2 - prof[1] - 2 * w + GVB_EPS
+        // pockets on the walls the fins come out of: stay w clear of the pocket width
+        : min([for (p = pos) abs(p)]) - half_fin < gvb_handle_width(grid_x, grid_y, h_axis) / 2 + w - GVB_EPS;
+
+function _gvb_divider_axis_name(axis) = axis == "x" ? "dividers_x" : "dividers_y";
+
+function gvb_divider_errors(dividers_x, dividers_y, divider_slit, divider_gap, w,
+                            grid_x, grid_y, handles, handle_ends, z_floor, z_top) =
+    let (axis = gvb_divider_axis(dividers_x, dividers_y),
+         n = axis == "x" ? dividers_x : dividers_y,
+         slit = gvb_divider_slit(divider_slit),
+         gap = gvb_divider_gap(divider_gap, w),
+         ok_n = _gvb_int_in(dividers_x, 0, 1e9) && _gvb_int_in(dividers_y, 0, 1e9),
+         len_ = axis == "" ? [0, 0] : _gvb_divider_lengths(grid_x, grid_y, axis))
+    [
+        if (!_gvb_int_in(dividers_x, 0, 1e9))
+            str("GVB error: dividers_x must be a whole number, 0 or more (got ", dividers_x, ")"),
+        if (!_gvb_int_in(dividers_y, 0, 1e9))
+            str("GVB error: dividers_y must be a whole number, 0 or more (got ", dividers_y, ")"),
+        if (ok_n && dividers_x > 0 && dividers_y > 0)
+            "GVB error: set dividers_x or dividers_y, not both: crossing slits would split the wall into separate outlines",
+        if (axis != "" && !(is_num(divider_slit) && divider_slit >= 0))
+            str("GVB error: divider_slit must be 0 (auto) or a positive width in mm (got ", divider_slit, ")"),
+        if (axis != "" && !(is_num(divider_gap) && divider_gap >= 0))
+            str("GVB error: divider_gap must be 0 (auto) or a positive width in mm (got ", divider_gap, ")"),
+        if (axis != "" && is_num(divider_slit) && slit >= w / 2 - GVB_EPS)
+            str("GVB error: divider_slit ", slit, " mm must be under half the line width (", w / 2,
+                " mm), or the two passes of each fin can't fuse"),
+        if (axis != "" && is_num(divider_gap) && gap < w / 2 - GVB_EPS)
+            str("GVB error: divider_gap ", gap, " mm must be at least half the line width (", w / 2,
+                " mm), or the slicer may split the outline where the fins meet"),
+        if (axis != "" && ok_n && is_num(divider_slit) && n > gvb_divider_max(len_[0], w, slit))
+            str("GVB error: too many dividers: ", _gvb_divider_axis_name(axis), " = ", n,
+                " leaves compartments under ", GVB_DIVIDER_MIN_CELL, " mm; use at most ",
+                gvb_divider_max(len_[0], w, slit), " for this size"),
+        if (axis != "" && ok_n && is_num(divider_gap) && gvb_divider_depth(len_[1], w, gap) < w)
+            str("GVB error: divider_gap ", gap, " mm leaves no room for the fins on this size"),
+        if (axis != "" && ok_n && handles && is_num(divider_slit)
+            && gvb_divider_handle_clash(grid_x, grid_y, axis, n, w, slit, handle_ends, z_floor, z_top))
+            str("GVB error: a divider runs into a handle pocket; change ", _gvb_divider_axis_name(axis),
+                " or handle_ends, or turn handles off"),
+    ];
+
+function gvb_divider_warnings(dividers_x, dividers_y, divider_slit, w) =
+    let (slit = gvb_divider_slit(divider_slit))
+    gvb_divider_axis(dividers_x, dividers_y) == "" || !is_num(divider_slit) ? [] : [
+        if (slit <= 2 * GVB_SLICE_CLOSING_RADIUS + GVB_EPS)
+            str("GVB warning: divider_slit ", slit, " mm is not wider than 2x the slicer's default slice gap closing radius (",
+                GVB_SLICE_CLOSING_RADIUS, " mm); set that radius below ", slit / 2, " mm or the fins vanish"),
+        if (slit > w / 3 + GVB_EPS)
+            str("GVB warning: divider_slit ", slit, " mm is over a third of the line width; the fin's two passes may not fuse"),
+    ];
+
+// Slit cutters, one from each end of every fin. grow > 0 widens them in XY only
+// (used by gvb_as_printed to keep the fin's printed material).
+module gvb_divider_cutters(grid_x, grid_y, dividers_x, dividers_y, slit, gap, w,
+                           z_floor, z_fin_top, grow = 0) {
+    axis = gvb_divider_axis(dividers_x, dividers_y);
+    if (axis != "") {
+        n = axis == "x" ? dividers_x : dividers_y;
+        len_ = _gvb_divider_lengths(grid_x, grid_y, axis);
+        d = gvb_divider_depth(len_[1], w, gap);
+        inner = len_[1] / 2 - d - grow;    // slit tip, from the centre
+        outer = len_[1] / 2 + 1;           // past the outer face
+        // Build for axis "x" (fins along Y), then swap X and Y for axis "y".
+        multmatrix(axis == "x" ? [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]]
+                               : [[0, 1, 0, 0], [1, 0, 0, 0], [0, 0, 1, 0]])
+            for (p = gvb_divider_positions(n, len_[0], w), m = [-1, 1])
+                translate([p - slit / 2 - grow, m > 0 ? inner : -outer, z_floor])
+                    cube([slit + 2 * grow, outer - inner, z_fin_top - z_floor]);
+    }
+}
+
 // === bin ===
 
 function _gvb_join(list, sep = "\n", i = 0) =
@@ -317,16 +461,21 @@ module _gvb_echo_settings(w, layer, first, bottom_layers, z_floor, z_top) {
 
 module gvb_bin(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
                first_layer_height, foot_wall_lines, solid_feet, base_style,
-               handles = false, handle_ends = "short") {
+               handles = false, handle_ends = "short",
+               dividers_x = 0, dividers_y = 0, divider_slit = 0, divider_gap = 0) {
     w = gvb_line_width(nozzle, line_width);
     layer = gvb_layer_height(nozzle, layer_height);
     first = gvb_first_layer(layer, first_layer_height);
     z_floor_ = gvb_base_z_floor(base_style, first, layer);
+    z_top_ = gvb_z_top(height_units, w, first, layer);
     errs = concat(gvb_errors(grid_x, grid_y, height_units, nozzle, w,
                              gvb_base_size_ok(base_style, grid_x, grid_y)),
-                  gvb_handle_errors(handles, handle_ends, height_units, w, first, layer, z_floor_));
+                  gvb_handle_errors(handles, handle_ends, height_units, w, first, layer, z_floor_),
+                  gvb_divider_errors(dividers_x, dividers_y, divider_slit, divider_gap, w,
+                                     grid_x, grid_y, handles, handle_ends, z_floor_, z_top_));
     assert(len(errs) == 0, _gvb_join(errs));
-    for (msg = gvb_warnings(nozzle, w, layer)) echo(msg);
+    for (msg = concat(gvb_warnings(nozzle, w, layer),
+                      gvb_divider_warnings(dividers_x, dividers_y, divider_slit, w))) echo(msg);
     z_floor = gvb_base_z_floor(base_style, first, layer);
     z_top = gvb_z_top(height_units, w, first, layer);
     _gvb_echo_settings(w, layer, first, gvb_base_bottom_layers(base_style, first, layer), z_floor, z_top);
@@ -335,12 +484,37 @@ module gvb_bin(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
         echo(str("GVB_SETTING handle_height=", prof[0]));
         echo(str("GVB_SETTING handle_depth=", prof[1]));
     }
+    dividers = gvb_divider_axis(dividers_x, dividers_y) != "";
+    slit = gvb_divider_slit(divider_slit);
+    gap = gvb_divider_gap(divider_gap, w);
+    z_fin_top = gvb_divider_top(z_top, first, layer);
+    if (dividers) _gvb_echo_dividers(grid_x, grid_y, dividers_x, dividers_y, slit, gap, w, z_fin_top);
     gvb_base(base_style, grid_x, grid_y, w, foot_wall_lines, first, layer, solid_feet);
     difference() {
         translate([0, 0, z_floor - GVB_SLICE]) linear_extrude(z_top - z_floor + GVB_SLICE)
             gvb_rounded_rect(gvb_outline_size(grid_x, grid_y), gvb_top_radius());
         if (handles) gvb_handle_cutters(grid_x, grid_y, handle_ends, z_floor, z_top);
+        if (dividers) gvb_divider_cutters(grid_x, grid_y, dividers_x, dividers_y, slit, gap, w,
+                                          z_floor, z_fin_top);
     }
+}
+
+module _gvb_echo_dividers(grid_x, grid_y, dividers_x, dividers_y, slit, gap, w, z_fin_top) {
+    axis = gvb_divider_axis(dividers_x, dividers_y);
+    n = axis == "x" ? dividers_x : dividers_y;
+    len_ = _gvb_divider_lengths(grid_x, grid_y, axis);
+    echo(str("GVB warning: dividers are EXPERIMENTAL and not print-tested; check the slicer preview shows the fins"));
+    echo(str("GVB_SETTING divider_axis=", axis));
+    echo(str("GVB_SETTING divider_count=", n));
+    echo(str("GVB_SETTING divider_slit=", slit));
+    echo(str("GVB_SETTING divider_gap=", gap));
+    echo(str("GVB_SETTING divider_depth=", _gvb_r2(gvb_divider_depth(len_[1], w, gap))));
+    echo(str("GVB_SETTING divider_positions=", [for (p = gvb_divider_positions(n, len_[0], w)) _gvb_r2(p)]));
+    echo(str("GVB_SETTING divider_top=", z_fin_top));
+    echo(str("GVB_SETTING slice_closing_radius_max=", slit / 2));
+    echo(str("Slicer setup (dividers): keep Slice gap closing radius (Bambu Studio / OrcaSlicer: Quality -> Precision; ",
+             "PrusaSlicer: Print Settings -> Advanced -> Slicing) at the default ", GVB_SLICE_CLOSING_RADIUS,
+             " mm; it must stay below ", slit / 2, " mm or the slits close and the fins vanish"));
 }
 
 // === test helpers ===
@@ -353,7 +527,8 @@ function gvb_seat_pitch(height_units, w, first, layer) =
 // Used only by tests (virtual stacking, overlap checks).
 module gvb_as_printed(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
                       first_layer_height, foot_wall_lines, solid_feet, base_style,
-                      handles = false, handle_ends = "short") {
+                      handles = false, handle_ends = "short",
+                      dividers_x = 0, dividers_y = 0, divider_slit = 0, divider_gap = 0) {
     w = gvb_line_width(nozzle, line_width);
     layer = gvb_layer_height(nozzle, layer_height);
     first = gvb_first_layer(layer, first_layer_height);
@@ -363,7 +538,7 @@ module gvb_as_printed(grid_x, grid_y, height_units, nozzle, line_width, layer_he
     difference() {
         gvb_bin(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
                 first_layer_height, foot_wall_lines, solid_feet, base_style,
-                handles, handle_ends);
+                handles, handle_ends, dividers_x, dividers_y, divider_slit, divider_gap);
         difference() {
             translate([0, 0, z_floor]) linear_extrude(z_top - z_floor + 1)
                 offset(delta = -w) gvb_rounded_rect(outline, gvb_top_radius());
@@ -372,6 +547,10 @@ module gvb_as_printed(grid_x, grid_y, height_units, nozzle, line_width, layer_he
                 gvb_handle_cutters(grid_x, grid_y, handle_ends, z_floor, z_top);
                 cube(2 * w, center = true);
             }
+            // keep each fin's printed material: the slit grown by w (in XY only)
+            gvb_divider_cutters(grid_x, grid_y, dividers_x, dividers_y, gvb_divider_slit(divider_slit),
+                                gvb_divider_gap(divider_gap, w), w, z_floor,
+                                gvb_divider_top(z_top, first, layer), grow = w);
         }
     }
 }

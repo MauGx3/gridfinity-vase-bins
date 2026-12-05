@@ -89,6 +89,36 @@ above and below it, so the bin still prints as one spiral, and the footprint doe
 - The slicer settings don't change. The console also echoes `handle_height` and
   `handle_depth`.
 
+## Dividers (EXPERIMENTAL)
+
+> **Experimental and not print-tested.** Check the slicer preview before printing: each
+> divider should show as a fin going into the bin. If a fin is missing, see the slicer setting below.
+
+Vase mode can't print a separate inner wall: it prints one outline per layer. So each divider is
+the outer wall folded inward. The model has a thin slit (0.15 mm) cut in from the outside; the
+slicer's single wall runs in along one side of the slit and back out along the other, and the two
+passes make a double-wall fin. Fins come in from both opposite walls and stop a small gap apart
+in the middle, so the wall stays one loop.
+
+- `dividers_x = N` splits the X length into N + 1 equal compartments (fins run along Y).
+  `dividers_y` does the same for Y. **Use one axis at a time**: crossing fins would cut the wall
+  into separate pieces, so setting both is an error.
+- `divider_gap` is the opening between the two fin ends in the middle. Auto: 2 line widths,
+  at least 2 mm (2.1 mm with a 0.8 mm nozzle). Small parts can pass through it.
+- `divider_slit` is the slit width. Auto: 0.15 mm.
+- Fins are about 2 line widths thick (2.25 mm with a 0.8 nozzle) and stop 5 mm below the rim, so
+  a bin stacked on top still seats.
+- The slit shows on the outside as a fine vertical line.
+- With `handles` on, fins must stay clear of the pockets; the script stops with an error if one
+  would run into a pocket.
+
+**Slicer setting to keep:** *Slice gap closing radius* (Bambu Studio / OrcaSlicer: Quality →
+Precision; PrusaSlicer: Print Settings → Advanced → Slicing) fills any crack narrower than twice
+its value. Its default is 0.049 mm in all three slicers, which leaves the 0.15 mm slit open.
+**Keep it below half the slit (0.075 mm)**, or the slits close and the fins vanish. The console
+echoes the limit as `slice_closing_radius_max`, along with `divider_positions`, `divider_depth`
+and `divider_top`.
+
 ## Parameters
 
 | Parameter | What it does |
@@ -103,6 +133,9 @@ above and below it, so the bin still prints as one spiral, and the footprint doe
 | `base_style` | `printed` for now; a pure vase-mode base is planned |
 | `handles` | Add carry finger pockets (see Carry handles) |
 | `handle_ends` | `short` or `long`: which pair of walls gets the pockets |
+| `dividers_x`, `dividers_y` | EXPERIMENTAL: number of slit dividers across X or Y (one axis at a time; see Dividers) |
+| `divider_slit` | Slit width in mm. 0 = auto (0.15) |
+| `divider_gap` | Opening between the fin ends in mm. 0 = auto (2 line widths, at least 2) |
 
 Bad inputs stop the render with a `GVB error:` message. Risky ones print a `GVB warning:`.
 
@@ -111,7 +144,10 @@ Bad inputs stop the render with a `GVB error:` message. Risky ones print a `GVB 
 - **Stacking is best-effort.** There's no formed stacking lip: a bin on top rests on
   the rim of the one below, which is fine for small, light bins. The rim height is set
   so stacked bins sit about 7 mm per unit apart (within about one layer).
-- No dividers, magnet holes or label tabs yet. Carry handles are finger pockets, not see-through holes.
+- No magnet holes or label tabs yet. Carry handles are finger pockets, not see-through holes.
+- Dividers are experimental and not print-tested. They're fins with a gap in the middle, not
+  sealed walls; one axis at a time; they stop 5 mm below the rim; and they rely on the slicer's
+  slice gap closing radius staying below 0.075 mm.
 - 0.4 mm prints and seats, but its 0.5 mm wall is thin.
 
 ## MakerWorld notes
