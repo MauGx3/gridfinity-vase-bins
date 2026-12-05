@@ -12,7 +12,7 @@ def test_explicit_line_width_wins():
     assert scad_eval("gvb_line_width(0.8, 0.9)") == pytest.approx(0.9)
 
 
-@pytest.mark.parametrize("nozzle,expected", [(0.4, 0.2), (0.6, 0.3), (0.8, 0.3), (1.0, 0.3)])
+@pytest.mark.parametrize("nozzle,expected", [(0.4, 0.2), (0.6, 0.3), (0.8, 0.4), (1.0, 0.4)])
 def test_auto_layer_height(nozzle, expected):
     assert scad_eval(f"gvb_layer_height({nozzle}, 0)") == pytest.approx(expected)
 

@@ -28,8 +28,8 @@ The wall is one line thick, so the **line width is the wall thickness**.
 3. Render (F6) and export the STL. The console shows the slicer settings, for example:
 
    ```
-   GVB_SETTING bottom_shell_layers=24
-   Slicer setup (Bambu Studio / OrcaSlicer): Spiral vase = on; Bottom shell layers = 24; ...
+   GVB_SETTING bottom_shell_layers=18
+   Slicer setup (Bambu Studio / OrcaSlicer): Spiral vase = on; Bottom shell layers = 18; ...
    ```
 
 4. Apply those settings in your slicer, then slice and print.
@@ -54,12 +54,21 @@ Defaults by nozzle (when `line_width` and `layer_height` are 0):
 |---|---|---|---|
 | 0.4 | 0.5 | 0.2 | 35 |
 | 0.6 | 0.8 | 0.3 | 24 |
-| 0.8 | 1.05 | 0.3 | 24 |
-| 1.0 | 1.3 | 0.3 | 24 |
+| 0.8 | 1.05 | 0.4 | 18 |
+| 1.0 | 1.3 | 0.4 | 18 |
 
-Layer height is capped at 0.3 mm by default. Thicker layers turn the angled faces of
-the feet into steps that can stop the bin seating in the baseplate. The script warns
-above 0.4 mm.
+Layer height is capped at 0.4 mm by default. With a 0.8 mm nozzle that matches Bambu
+Studio's default process ("0.40mm Standard": 0.4 mm layers and first layer). Thicker
+layers turn the angled faces of the feet into steps that can stop the bin seating in
+the baseplate, so the script warns above 0.4 mm.
+
+Bottom shell layers by layer height (first layer = layer height): **18** at 0.4 mm,
+**24** at 0.3 mm, **35** at 0.2 mm. To print a 0.8 mm nozzle at 0.3 mm, set
+`layer_height = 0.3`. The console always echoes the matching value.
+
+Line width: Bambu Studio's 0.8 mm nozzle profile uses 0.82 mm lines; the script's auto
+wall is 1.05 mm. Both work. Set the slicer's outer wall line width to whatever the
+script echoes, or set `line_width = 0.82` to keep Bambu's value.
 
 ## Carry handles
 
@@ -88,7 +97,7 @@ above and below it, so the bin still prints as one spiral, and the footprint doe
 | `height_units` | Height in 7 mm units (2 or more) |
 | `nozzle` | Your nozzle diameter, used for defaults and checks |
 | `line_width` | Wall thickness = outer wall line width. 0 = auto. Must be at least the nozzle and under 2.15 mm |
-| `layer_height`, `first_layer_height` | 0 = auto (half the nozzle, max 0.3; first = same) |
+| `layer_height`, `first_layer_height` | 0 = auto (half the nozzle, max 0.4; first = same) |
 | `foot_wall_lines` | Thickness of the hollow feet's walls, in line widths (default 2) |
 | `solid_feet` | Print the feet solid instead of hollow (more filament, simpler bridging) |
 | `base_style` | `printed` for now; a pure vase-mode base is planned |

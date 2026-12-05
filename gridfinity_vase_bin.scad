@@ -3,7 +3,8 @@
 // PRINT IN VASE MODE. The model is solid on purpose: without vase mode you
 // get a solid block. Slicer setup (the console echo shows the exact values):
 //   - Spiral vase: on
-//   - Bottom shell layers: the echoed value (24 at 0.3 mm layers, 35 at 0.2 mm).
+//   - Bottom shell layers: the echoed value (18 at 0.4 mm layers, 24 at 0.3 mm,
+//     35 at 0.2 mm).
 //     The base prints normally; the spiral starts on top of it. This count is
 //     the same for every bin size, so save it in a profile.
 //   - Outer wall line width: the line width below (it is the wall thickness).
@@ -22,7 +23,7 @@ height_units = 4; // [2:1:20]
 nozzle = 0.8; // [0.4, 0.6, 0.8, 1.0]
 // Line width (mm) = wall thickness in vase mode. 0 = auto
 line_width = 0;
-// Layer height (mm). 0 = auto (half the nozzle, max 0.3)
+// Layer height (mm). 0 = auto (half the nozzle, max 0.4)
 layer_height = 0;
 // First layer height (mm). 0 = same as layer height
 first_layer_height = 0;
@@ -68,7 +69,7 @@ function gvb_line_width(nozzle, line_width) =
     : round(nozzle * 1.3 * 100) / 100;
 
 function gvb_layer_height(nozzle, layer_height) =
-    layer_height > 0 ? layer_height : min(nozzle / 2, 0.3);
+    layer_height > 0 ? layer_height : min(nozzle / 2, 0.4);
 
 function gvb_first_layer(layer_height, first_layer_height) =
     first_layer_height > 0 ? first_layer_height : layer_height;
