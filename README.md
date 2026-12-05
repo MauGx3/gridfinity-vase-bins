@@ -89,6 +89,32 @@ above and below it, so the bin still prints as one spiral, and the footprint doe
 - The slicer settings don't change. The console also echoes `handle_height` and
   `handle_depth`.
 
+## Label recess
+
+A label shelf that sticks out over the inside of the bin can't print in vase mode. Set
+`label = true` instead to get a shallow recessed panel on the **outside** of one wall,
+sized for 12 mm label tape (Brother P-touch, Dymo) or a paper slip.
+
+- **Which wall:** `label_wall = "front"` (−Y, the default), `back` (+Y), `left` (−X) or
+  `right` (+X).
+- **Size:** the flat back of the panel is `label_height` + 0.5 mm tall (12.5 mm by
+  default). The panel's top and bottom slope at 45°, so the opening on the wall is
+  `label_height` + 0.5 + 2 × depth tall (14.9 mm by default).
+- **Depth:** auto is 1.2 mm, or one line width if that's more. Set `label_depth` (up to
+  5 mm) to change it; under one line width gives a warning.
+- **Width:** auto is the wall length minus 16 mm (8 mm clear of each corner), up to 80 mm:
+  25.5 mm on a one-cell wall, 67.5 mm on two cells, 80 mm on three or more. Set
+  `label_width` (10 mm or more) to choose; it can't come closer than 8 mm to a corner.
+- **Placement:** the panel's top is 5 mm below the rim, like the handles, so stacked bins
+  still rest on an unbroken edge.
+- **Height:** a 12 mm label needs a bin 4 units tall. A shorter bin stops with an error
+  giving the minimum `height_units`.
+- **With handles:** the label can't share a wall with a handle. Handles take a pair of
+  opposite walls, so with handles on the X walls put the label on `front` or `back`, and
+  the other way round. A clash stops with an error.
+- **Inside the bin:** the panel shows as a 1.2 mm bump on the inside of the wall.
+- The console echoes `label_width`, `label_height`, `label_depth` and `label_recess_height`.
+
 ## Parameters
 
 | Parameter | What it does |
@@ -103,6 +129,10 @@ above and below it, so the bin still prints as one spiral, and the footprint doe
 | `base_style` | `printed` for now; a pure vase-mode base is planned |
 | `handles` | Add carry finger pockets (see Carry handles) |
 | `handle_ends` | `short` or `long`: which pair of walls gets the pockets |
+| `label` | Add a recessed label panel (see Label recess) |
+| `label_wall` | `front` (−Y), `back` (+Y), `left` (−X) or `right` (+X) |
+| `label_height` | Height of the label it holds, in mm (default 12) |
+| `label_depth`, `label_width` | Recess depth and width in mm. 0 = auto |
 
 Bad inputs stop the render with a `GVB error:` message. Risky ones print a `GVB warning:`.
 
@@ -111,7 +141,10 @@ Bad inputs stop the render with a `GVB error:` message. Risky ones print a `GVB 
 - **Stacking is best-effort.** There's no formed stacking lip: a bin on top rests on
   the rim of the one below, which is fine for small, light bins. The rim height is set
   so stacked bins sit about 7 mm per unit apart (within about one layer).
-- No dividers, magnet holes or label tabs yet. Carry handles are finger pockets, not see-through holes.
+- No dividers or magnet holes yet. Carry handles are finger pockets, not see-through holes.
+- No overhanging label tab (it can't print in vase mode). The label recess is a shallow
+  panel on the outside of one wall, on one wall only, and not on a wall that has a handle.
+  It needs a bin at least 4 units tall for a 12 mm label.
 - 0.4 mm prints and seats, but its 0.5 mm wall is thin.
 
 ## MakerWorld notes
