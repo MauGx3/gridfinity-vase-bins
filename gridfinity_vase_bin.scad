@@ -42,10 +42,18 @@ handles = false;
 // Which walls: short = across the longer axis (X walls on square bins)
 handle_ends = "short"; // [short, long]
 
+/* [Scoop] */
+// Curve the inside of one wall up from the floor, to scoop out small parts
+scoop = false;
+// Which wall: front = -Y, back = +Y, left = -X, right = +X
+scoop_wall = "front"; // [front, back, left, right]
+// How far in the wall starts at the floor (mm). 0 = auto (up to 7.5, less on short bins)
+scoop_depth = 0; // [0:0.5:15]
+
 /* [Hidden] */
 gvb_bin(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
         first_layer_height, foot_wall_lines, solid_feet, base_style,
-        handles, handle_ends);
+        handles, handle_ends, scoop, scoop_wall, scoop_depth);
 
 // === functions ===
 
@@ -293,6 +301,134 @@ module gvb_handle_cutters(grid_x, grid_y, handle_ends, z_floor, z_top) {
     }
 }
 
+// === scoop ===
+// Optional scoop: one wall starts inset by depth d at z_floor and rises to the
+// full outline. Profile (t = height above z_floor, inset s(t)): a 45 degree
+// chamfer, then a circular arc of radius 2d, tangent to the chamfer at 45
+// degrees and to the wall at vertical. The inset never shrinks faster than it
+// rises (|ds/dt| <= 1), so the wall's outward lean stays at 45 degrees or
+// steeper. Rise = d * (2 * sqrt(2) - 1), about 1.83 d. Only z_floor / z_top
+// and the handle pocket's height are read.
+
+GVB_SCOOP_AUTO_MAX = 7.5;   // auto depth cap (rise about 13.7 mm)
+GVB_SCOOP_MIN_D = 1.5;      // smaller is not worth printing
+GVB_SCOOP_ARC_STEPS = 8;    // segments in the arc
+
+function gvb_scoop_rise(d) = d * (2 * sqrt(2) - 1);
+
+// Inset of the scoop wall at height t above z_floor.
+function gvb_scoop_inset(d, t) =
+    let (r = 2 * d, rise = gvb_scoop_rise(d), c = d * (sqrt(2) - 1))
+    t <= 0 ? d
+    : t >= rise ? 0
+    : t <= c ? d - t
+    : r - sqrt(r * r - (rise - t) * (rise - t));
+
+// "x" when the scoop is on a +-X wall, else "y".
+function gvb_scoop_axis(scoop_wall) =
+    scoop_wall == "left" || scoop_wall == "right" ? "x" : "y";
+
+function _gvb_scoop_wall_ok(scoop_wall) =
+    scoop_wall == "front" || scoop_wall == "back" || scoop_wall == "left" || scoop_wall == "right";
+
+// True when handle pockets sit on the scoop's wall.
+function gvb_scoop_handle_clash(grid_x, grid_y, scoop_wall, handles, handle_ends) =
+    handles && gvb_handle_axis(grid_x, grid_y, handle_ends) == gvb_scoop_axis(scoop_wall);
+
+// Height the scoop may rise to above z_floor: up to the rim clearance zone, or
+// up to the bottom of a handle pocket on the same wall.
+function gvb_scoop_room(z_floor, z_top, clash) =
+    let (rim = z_top - GVB_HANDLE_RIM - z_floor,
+         prof = gvb_handle_profile(z_floor, z_top))
+    clash && len(prof) == 2 ? rim - prof[0] : rim;
+
+function _gvb_floor2(x) = floor(x * 100 + GVB_EPS) / 100;
+
+// Largest depth that fits: by height (room) and by width (a third of the
+// outline across the scoop wall).
+function gvb_scoop_max_depth(grid_x, grid_y, scoop_wall, room) =
+    let (size = gvb_outline_size(grid_x, grid_y),
+         across = gvb_scoop_axis(scoop_wall) == "x" ? size[0] : size[1])
+    _gvb_floor2(min(room / gvb_scoop_rise(1), across / 3));
+
+// Depth used: the explicit value, or auto = min(7.5, rim space / 3, what fits).
+function gvb_scoop_depth(grid_x, grid_y, scoop_wall, scoop_depth, z_floor, z_top, clash) =
+    scoop_depth > 0 ? scoop_depth
+    : _gvb_floor2(min(GVB_SCOOP_AUTO_MAX, (z_top - GVB_HANDLE_RIM - z_floor) / 3,
+                      gvb_scoop_max_depth(grid_x, grid_y, scoop_wall,
+                                          gvb_scoop_room(z_floor, z_top, clash))));
+
+// Smallest height_units where the auto scoop (and same-wall pockets) fit.
+function gvb_scoop_min_units(grid_x, grid_y, scoop_wall, w, first, layer, z_floor, clash, u = 2) =
+    u > 200 ? u
+    : let (z_top = gvb_z_top(u, w, first, layer))
+      (!clash || len(gvb_handle_profile(z_floor, z_top)) == 2)
+      && gvb_scoop_depth(grid_x, grid_y, scoop_wall, 0, z_floor, z_top, clash) >= GVB_SCOOP_MIN_D - GVB_EPS ? u
+    : gvb_scoop_min_units(grid_x, grid_y, scoop_wall, w, first, layer, z_floor, clash, u + 1);
+
+function gvb_scoop_errors(scoop, scoop_wall, scoop_depth, grid_x, grid_y, height_units,
+                          handles, handle_ends, w, first, layer, z_floor) =
+    !scoop ? []
+    : !_gvb_scoop_wall_ok(scoop_wall) ?
+        [str("GVB error: scoop_wall must be front, back, left or right (got ", scoop_wall, ")")]
+    : !is_num(scoop_depth) || scoop_depth < 0 ?
+        [str("GVB error: scoop_depth must be 0 (auto) or a positive number of mm (got ", scoop_depth, ")")]
+    : let (z_top = gvb_z_top(height_units, w, first, layer),
+           clash = gvb_scoop_handle_clash(grid_x, grid_y, scoop_wall, handles, handle_ends),
+           room = gvb_scoop_room(z_floor, z_top, clash),
+           dmax = gvb_scoop_max_depth(grid_x, grid_y, scoop_wall, room),
+           d = gvb_scoop_depth(grid_x, grid_y, scoop_wall, scoop_depth, z_floor, z_top, clash),
+           where = clash ? "below the handle pockets on the same wall" : "below the 5 mm rim clearance")
+    [
+        if (scoop_depth > 0 && d > dmax + GVB_EPS)
+            str("GVB error: scoop_depth ", d, " mm does not fit ", where, " on this bin; use ",
+                max(dmax, 0), " mm or less, or 0 for auto",
+                clash ? ", or move the scoop or the handles (handle_ends) to another wall" : ""),
+        if (scoop_depth == 0 && d < GVB_SCOOP_MIN_D - GVB_EPS)
+            clash ? str("GVB error: the scoop and the handle pockets share the ", scoop_wall,
+                        " wall and don't both fit; use height_units ",
+                        gvb_scoop_min_units(grid_x, grid_y, scoop_wall, w, first, layer, z_floor, true),
+                        " or more, or put the scoop on a wall without pockets (got ", height_units, ")")
+                  : str("GVB error: the bin is too short for a scoop; use height_units ",
+                        gvb_scoop_min_units(grid_x, grid_y, scoop_wall, w, first, layer, z_floor, false),
+                        " or more (got ", height_units, ")"),
+    ];
+
+// Heights (above z_floor) where the profile is sampled: the chamfer's bottom,
+// then the arc in equal angle steps from 45 degrees (the chamfer's top) to 90.
+function _gvb_scoop_ts(d) =
+    let (rise = gvb_scoop_rise(d), r = 2 * d)
+    concat([0], [for (i = [0 : GVB_SCOOP_ARC_STEPS])
+                    rise - r * sin(45 * (1 - i / GVB_SCOOP_ARC_STEPS))]);
+
+// The outline with one wall moved in by s, corners kept at the top radius,
+// optionally shrunk by `shrink` (for the as-printed hollow).
+module _gvb_scoop_outline(grid_x, grid_y, scoop_wall, s, shrink = 0) {
+    size = gvb_outline_size(grid_x, grid_y);
+    ax = gvb_scoop_axis(scoop_wall) == "x";
+    sign = scoop_wall == "front" || scoop_wall == "left" ? 1 : -1;   // toward the centre
+    offset(delta = -shrink)
+        translate(ax ? [sign * s / 2, 0] : [0, sign * s / 2])
+            gvb_rounded_rect(ax ? [size[0] - s, size[1]] : [size[0], size[1] - s], gvb_top_radius());
+}
+
+// The wall solid from z_floor (minus a slice) to z_top, with the scoop.
+// Consecutive profile samples are hulled; each piece's sections are linear
+// blends of two rounded rectangles, so every slice is one rounded rectangle.
+module gvb_scoop_wall(grid_x, grid_y, scoop_wall, d, z_floor, z_top, shrink = 0) {
+    ts = _gvb_scoop_ts(d);
+    rise = gvb_scoop_rise(d);
+    for (i = [0 : len(ts) - 2])
+        hull() {
+            translate([0, 0, z_floor + ts[i] - (i == 0 ? GVB_SLICE : 0)]) linear_extrude(GVB_SLICE)
+                _gvb_scoop_outline(grid_x, grid_y, scoop_wall, gvb_scoop_inset(d, ts[i]), shrink);
+            translate([0, 0, z_floor + ts[i + 1] - GVB_SLICE]) linear_extrude(GVB_SLICE)
+                _gvb_scoop_outline(grid_x, grid_y, scoop_wall, gvb_scoop_inset(d, ts[i + 1]), shrink);
+        }
+    translate([0, 0, z_floor + rise - GVB_SLICE]) linear_extrude(z_top - z_floor - rise + GVB_SLICE)
+        _gvb_scoop_outline(grid_x, grid_y, scoop_wall, 0, shrink);
+}
+
 // === bin ===
 
 function _gvb_join(list, sep = "\n", i = 0) =
@@ -317,14 +453,17 @@ module _gvb_echo_settings(w, layer, first, bottom_layers, z_floor, z_top) {
 
 module gvb_bin(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
                first_layer_height, foot_wall_lines, solid_feet, base_style,
-               handles = false, handle_ends = "short") {
+               handles = false, handle_ends = "short",
+               scoop = false, scoop_wall = "front", scoop_depth = 0) {
     w = gvb_line_width(nozzle, line_width);
     layer = gvb_layer_height(nozzle, layer_height);
     first = gvb_first_layer(layer, first_layer_height);
     z_floor_ = gvb_base_z_floor(base_style, first, layer);
     errs = concat(gvb_errors(grid_x, grid_y, height_units, nozzle, w,
                              gvb_base_size_ok(base_style, grid_x, grid_y)),
-                  gvb_handle_errors(handles, handle_ends, height_units, w, first, layer, z_floor_));
+                  gvb_handle_errors(handles, handle_ends, height_units, w, first, layer, z_floor_),
+                  gvb_scoop_errors(scoop, scoop_wall, scoop_depth, grid_x, grid_y, height_units,
+                                   handles, handle_ends, w, first, layer, z_floor_));
     assert(len(errs) == 0, _gvb_join(errs));
     for (msg = gvb_warnings(nozzle, w, layer)) echo(msg);
     z_floor = gvb_base_z_floor(base_style, first, layer);
@@ -335,10 +474,20 @@ module gvb_bin(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
         echo(str("GVB_SETTING handle_height=", prof[0]));
         echo(str("GVB_SETTING handle_depth=", prof[1]));
     }
+    d = scoop ? gvb_scoop_depth(grid_x, grid_y, scoop_wall, scoop_depth, z_floor, z_top,
+                                gvb_scoop_handle_clash(grid_x, grid_y, scoop_wall, handles, handle_ends))
+              : 0;
+    if (scoop) {
+        echo(str("GVB_SETTING scoop_depth=", d));
+        echo(str("GVB_SETTING scoop_rise=", _gvb_r2(gvb_scoop_rise(d))));
+    }
     gvb_base(base_style, grid_x, grid_y, w, foot_wall_lines, first, layer, solid_feet);
     difference() {
-        translate([0, 0, z_floor - GVB_SLICE]) linear_extrude(z_top - z_floor + GVB_SLICE)
-            gvb_rounded_rect(gvb_outline_size(grid_x, grid_y), gvb_top_radius());
+        if (scoop)
+            gvb_scoop_wall(grid_x, grid_y, scoop_wall, d, z_floor, z_top);
+        else
+            translate([0, 0, z_floor - GVB_SLICE]) linear_extrude(z_top - z_floor + GVB_SLICE)
+                gvb_rounded_rect(gvb_outline_size(grid_x, grid_y), gvb_top_radius());
         if (handles) gvb_handle_cutters(grid_x, grid_y, handle_ends, z_floor, z_top);
     }
 }
@@ -353,7 +502,8 @@ function gvb_seat_pitch(height_units, w, first, layer) =
 // Used only by tests (virtual stacking, overlap checks).
 module gvb_as_printed(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
                       first_layer_height, foot_wall_lines, solid_feet, base_style,
-                      handles = false, handle_ends = "short") {
+                      handles = false, handle_ends = "short",
+                      scoop = false, scoop_wall = "front", scoop_depth = 0) {
     w = gvb_line_width(nozzle, line_width);
     layer = gvb_layer_height(nozzle, layer_height);
     first = gvb_first_layer(layer, first_layer_height);
@@ -363,10 +513,17 @@ module gvb_as_printed(grid_x, grid_y, height_units, nozzle, line_width, layer_he
     difference() {
         gvb_bin(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
                 first_layer_height, foot_wall_lines, solid_feet, base_style,
-                handles, handle_ends);
+                handles, handle_ends, scoop, scoop_wall, scoop_depth);
         difference() {
-            translate([0, 0, z_floor]) linear_extrude(z_top - z_floor + 1)
-                offset(delta = -w) gvb_rounded_rect(outline, gvb_top_radius());
+            if (scoop)
+                gvb_scoop_wall(grid_x, grid_y, scoop_wall,
+                               gvb_scoop_depth(grid_x, grid_y, scoop_wall, scoop_depth, z_floor, z_top,
+                                               gvb_scoop_handle_clash(grid_x, grid_y, scoop_wall,
+                                                                      handles, handle_ends)),
+                               z_floor + GVB_SLICE, z_top + 1, shrink = w);
+            else
+                translate([0, 0, z_floor]) linear_extrude(z_top - z_floor + 1)
+                    offset(delta = -w) gvb_rounded_rect(outline, gvb_top_radius());
             // keep the pocket's own wall: the cutter grown by w
             if (handles) minkowski() {
                 gvb_handle_cutters(grid_x, grid_y, handle_ends, z_floor, z_top);
