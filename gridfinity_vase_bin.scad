@@ -50,10 +50,15 @@ magnet_diameter = 6.5;
 // Hole depth (mm). 2.4 = a 2 mm magnet plus 0.4 mm clearance
 magnet_depth = 2.4;
 
+/* [Stacking lip] */
+// Formed socket at the top: the bin above drops its feet in and stays put. Narrows the top opening by about 2.95 mm per side
+stacking_lip = false;
+
 /* [Hidden] */
 gvb_bin(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
         first_layer_height, foot_wall_lines, solid_feet, base_style,
-        handles, handle_ends, magnet_holes, magnet_diameter, magnet_depth);
+        handles, handle_ends, magnet_holes, magnet_diameter, magnet_depth,
+        stacking_lip);
 
 // === functions ===
 
@@ -89,13 +94,19 @@ function gvb_snap_up(z, first, layer) =
 function gvb_snap_nearest(z, first, layer) =
     z <= first ? first : first + round((z - first) / layer) * layer;
 
+function gvb_snap_down(z, first, layer) =
+    z <= first ? first : first + floor((z - first) / layer + GVB_EPS) * layer;
+
 function gvb_z_join(first, layer) = gvb_snap_up(gvb_foot_height(), first, layer);
 
 function gvb_z_floor_printed(first, layer) = gvb_snap_up(gvb_base_height(), first, layer);
 
 // Rim height that seats a bin above at 7 mm per unit (see spec, Stacking).
-function gvb_z_top(height_units, w, first, layer) =
-    gvb_snap_nearest(gvb_height_unit() * height_units + gvb_foot_height() - w, first, layer);
+// With the stacking lip the seat is the lip's 45 degree face, fixed at exactly
+// 7 mm per unit; the rim is snapped down so it never pokes above that face.
+function gvb_z_top(height_units, w, first, layer, lip = false) =
+    lip ? gvb_snap_down(gvb_lip_z_seat(height_units) + gvb_foot_height() - w, first, layer)
+    : gvb_snap_nearest(gvb_height_unit() * height_units + gvb_foot_height() - w, first, layer);
 
 function gvb_bottom_layers(z_floor, first, layer) = 1 + round((z_floor - first) / layer);
 
@@ -164,8 +175,10 @@ module _gvb_cell_slab(z, inset, at_bottom = false) {
 }
 
 // Foot profile, bottom up: (z, inset) = (0, 2.95) (0.8, 2.15) (2.6, 2.15) (4.75, 0).
+function gvb_foot_profile() = [[0, 2.95], [0.8, 2.15], [2.6, 2.15], [gvb_foot_height(), 0]];
+
 module _gvb_foot_outer(z_join) {
-    p = [[0, 2.95], [0.8, 2.15], [2.6, 2.15], [gvb_foot_height(), 0]];
+    p = gvb_foot_profile();
     for (i = [0 : len(p) - 2])
         hull() {
             _gvb_cell_slab(p[i][0], p[i][1], at_bottom = true);
@@ -328,12 +341,13 @@ GVB_HANDLE_CORNER = 8;      // keep clear of the rounded corners
 
 function _gvb_r2(x) = round(x * 100) / 100;
 
-function _gvb_handle_space(z_floor, z_top) =
-    (z_top - GVB_HANDLE_RIM) - (z_floor + GVB_HANDLE_FLOOR);
+function _gvb_handle_space(z_floor, z_top, rim = GVB_HANDLE_RIM) =
+    (z_top - rim) - (z_floor + GVB_HANDLE_FLOOR);
 
-// [H, D] for the pocket, or [] when the bin is too short.
-function gvb_handle_profile(z_floor, z_top) =
-    let (a = _gvb_handle_space(z_floor, z_top))
+// [H, D] for the pocket, or [] when the bin is too short. rim: clearance kept
+// below z_top (GVB_HANDLE_RIM, or gvb_rim_clear() with the stacking lip).
+function gvb_handle_profile(z_floor, z_top, rim = GVB_HANDLE_RIM) =
+    let (a = _gvb_handle_space(z_floor, z_top, rim))
     a >= GVB_HANDLE_H - GVB_EPS ? [GVB_HANDLE_H, GVB_HANDLE_D]
     : a >= GVB_HANDLE_MIN_H - GVB_EPS ? [_gvb_r2(a), _gvb_r2((a - GVB_HANDLE_BACK) / 2)]
     : [];
@@ -349,27 +363,30 @@ function gvb_handle_width(grid_x, grid_y, axis) =
          wall = axis == "x" ? size[1] : size[0])
     min(GVB_HANDLE_MAX_W, wall - 2 * GVB_HANDLE_CORNER);
 
-function gvb_handle_min_units(w, first, layer, z_floor, u = 2) =
+function gvb_handle_min_units(w, first, layer, z_floor, u = 2, lip = false) =
     u > 200 ? u
-    : len(gvb_handle_profile(z_floor, gvb_z_top(u, w, first, layer))) > 0 ? u
-    : gvb_handle_min_units(w, first, layer, z_floor, u + 1);
+    : len(gvb_handle_profile(z_floor, gvb_z_top(u, w, first, layer, lip),
+                             gvb_rim_clear(u, w, first, layer, lip))) > 0 ? u
+    : gvb_handle_min_units(w, first, layer, z_floor, u + 1, lip);
 
-function gvb_handle_errors(handles, handle_ends, height_units, w, first, layer, z_floor) =
+function gvb_handle_errors(handles, handle_ends, height_units, w, first, layer, z_floor, lip = false) =
     !handles ? [] : [
         if (handle_ends != "short" && handle_ends != "long")
             str("GVB error: handle_ends must be short or long (got ", handle_ends, ")"),
-        if (len(gvb_handle_profile(z_floor, gvb_z_top(height_units, w, first, layer))) == 0)
-            str("GVB error: the bin is too short for handles; use height_units ",
-                gvb_handle_min_units(w, first, layer, z_floor), " or more (got ", height_units, ")"),
+        if (len(gvb_handle_profile(z_floor, gvb_z_top(height_units, w, first, layer, lip),
+                                   gvb_rim_clear(height_units, w, first, layer, lip))) == 0)
+            str("GVB error: the bin is too short for handles", lip ? " with the stacking lip" : "",
+                "; use height_units ", gvb_handle_min_units(w, first, layer, z_floor, 2, lip),
+                " or more (got ", height_units, ")"),
     ];
 
 // Two pocket prisms on the walls normal to gvb_handle_axis(), centred, W wide.
-module gvb_handle_cutters(grid_x, grid_y, handle_ends, z_floor, z_top) {
-    prof = gvb_handle_profile(z_floor, z_top);
+module gvb_handle_cutters(grid_x, grid_y, handle_ends, z_floor, z_top, rim = GVB_HANDLE_RIM) {
+    prof = gvb_handle_profile(z_floor, z_top, rim);
     if (len(prof) == 2) {
         h = prof[0];
         d = prof[1];
-        zt = z_top - GVB_HANDLE_RIM;
+        zt = z_top - rim;
         zb = zt - h;
         axis = gvb_handle_axis(grid_x, grid_y, handle_ends);
         size = gvb_outline_size(grid_x, grid_y);
@@ -380,6 +397,89 @@ module gvb_handle_cutters(grid_x, grid_y, handle_ends, z_floor, z_top) {
                 translate([half, 0, 0]) rotate([90, 0, 0]) linear_extrude(w, center = true)
                     polygon([[1, zb], [0, zb], [-d, zb + d], [-d, zt - d], [0, zt], [1, zt]]);
     }
+}
+
+// === stacking lip ===
+// Optional formed socket at the top of the wall. Near the top the single vase
+// wall steps inward at 45 degrees and flares back out to the full outline,
+// so its inner face is the Gridfinity foot profile: the outer face of the
+// upper bin's outer feet seats on it. Outer-face insets are foot inset - w.
+// Every slope is 45 degrees and every cross-section is one rounded rectangle.
+// Only z_floor / z_top / w are read, never base internals.
+
+GVB_LIP_GAP = 0.5;        // flat wall between a handle pocket's top and the lip
+GVB_LIP_MIN_SEAT = 0.3;   // least height of the 45 degree seat face left under the rim
+
+// Bottom of the bin above, when seated: exactly 7 mm per unit.
+function gvb_lip_z_seat(height_units) = gvb_height_unit() * height_units;
+
+// Where the wall starts stepping inward (45 degrees down to the seat's crease).
+function gvb_lip_z_start(height_units, w) =
+    gvb_lip_z_seat(height_units) - (gvb_foot_profile()[0][1] - w);
+
+// Outer-face profile [[z, inset], ...] from the lip start to z_top.
+function gvb_lip_profile(height_units, w, first, layer) =
+    let (s = gvb_lip_z_seat(height_units),
+         zt = gvb_z_top(height_units, w, first, layer, true),
+         fp = gvb_foot_profile())
+    concat([[gvb_lip_z_start(height_units, w), 0]],
+           [for (q = fp) if (s + q[0] < zt - GVB_EPS) [s + q[0], q[1] - w]],
+           [[zt, max(0, s + gvb_foot_height() - w - zt)]]);
+
+// Clearance a handle pocket keeps below z_top.
+function gvb_rim_clear(height_units, w, first, layer, lip = false) =
+    !lip ? GVB_HANDLE_RIM
+    : gvb_z_top(height_units, w, first, layer, true) - gvb_lip_z_start(height_units, w) + GVB_LIP_GAP;
+
+// Narrowest opening inside the lip (the foot's bottom size).
+function gvb_lip_opening(grid_x, grid_y) =
+    let (o = gvb_outline_size(grid_x, grid_y), i = gvb_foot_profile()[0][1])
+    [o[0] - 2 * i, o[1] - 2 * i];
+
+function gvb_lip_errors(lip, height_units, w, first, layer) =
+    !lip ? [] : [
+        if (gvb_z_top(height_units, w, first, layer, true)
+            - (gvb_lip_z_seat(height_units) + gvb_foot_profile()[2][0]) < GVB_LIP_MIN_SEAT - GVB_EPS)
+            str("GVB error: line width ", w, " mm is too wide for the stacking lip at ", layer,
+                " mm layers; the seat face would be cut off. Use a thinner line width or turn stacking_lip off"),
+    ];
+
+// Solid from a [[z, inset], ...] profile of rounded-rectangle sections
+// (insets measured in from the outline), bottom up. Each segment is the hull
+// of two thin slabs, trimmed to the segment's z range. The slabs are placed so
+// the outer face runs exactly through the profile points: just above both ends
+// when the segment goes outward, just below both when it goes in or straight
+// up. (Slabs inside the segment would make 45 degree faces slightly flatter.)
+module _gvb_profile_solid(outline, pts) {
+    big = max(outline[0], outline[1]) + 10;
+    for (i = [0 : len(pts) - 2]) {
+        dz = pts[i + 1][1] < pts[i][1] ? 0 : -GVB_SLICE;
+        intersection() {
+            hull() {
+                translate([0, 0, pts[i][0] + dz]) linear_extrude(GVB_SLICE)
+                    gvb_rounded_rect([outline[0] - 2 * pts[i][1], outline[1] - 2 * pts[i][1]],
+                                     gvb_top_radius() - pts[i][1]);
+                translate([0, 0, pts[i + 1][0] + dz]) linear_extrude(GVB_SLICE)
+                    gvb_rounded_rect([outline[0] - 2 * pts[i + 1][1], outline[1] - 2 * pts[i + 1][1]],
+                                     gvb_top_radius() - pts[i + 1][1]);
+            }
+            translate([-big / 2, -big / 2, pts[i][0]]) cube([big, big, pts[i + 1][0] - pts[i][0]]);
+        }
+    }
+}
+
+// The solid wall from z_floor to z_top with the lip formed in it.
+module gvb_lip_wall(grid_x, grid_y, height_units, w, first, layer, z_floor) {
+    _gvb_profile_solid(gvb_outline_size(grid_x, grid_y),
+                       concat([[z_floor - GVB_SLICE, 0]], gvb_lip_profile(height_units, w, first, layer)));
+}
+
+// The inside of the printed wall (outer face moved in by w), to z_top + 1.
+module _gvb_lip_hollow(grid_x, grid_y, height_units, w, first, layer, z_floor) {
+    prof = gvb_lip_profile(height_units, w, first, layer);
+    top = prof[len(prof) - 1];
+    _gvb_profile_solid(gvb_outline_size(grid_x, grid_y),
+                       concat([[z_floor, w]], [for (q = prof) [q[0], q[1] + w]], [[top[0] + 1, top[1] + w]]));
 }
 
 // === bin ===
@@ -407,7 +507,8 @@ module _gvb_echo_settings(w, layer, first, bottom_layers, z_floor, z_top) {
 module gvb_bin(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
                first_layer_height, foot_wall_lines, solid_feet, base_style,
                handles = false, handle_ends = "short",
-               magnet_holes = false, magnet_diameter = 6.5, magnet_depth = 2.4) {
+               magnet_holes = false, magnet_diameter = 6.5, magnet_depth = 2.4,
+               stacking_lip = false) {
     w = gvb_line_width(nozzle, line_width);
     layer = gvb_layer_height(nozzle, layer_height);
     first = gvb_first_layer(layer, first_layer_height);
@@ -416,18 +517,27 @@ module gvb_bin(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
     hollow = !solid_feet && _gvb_cavity_fits(w, foot_wall_lines);
     errs = concat(gvb_errors(grid_x, grid_y, height_units, nozzle, w,
                              gvb_base_size_ok(base_style, grid_x, grid_y)),
-                  gvb_handle_errors(handles, handle_ends, height_units, w, first, layer, z_floor_),
+                  gvb_handle_errors(handles, handle_ends, height_units, w, first, layer, z_floor_,
+                                    stacking_lip),
                   gvb_magnet_errors(magnets, magnet_diameter, magnet_depth, w, first, layer,
-                                    z_floor_, hollow));
+                                    z_floor_, hollow),
+                  gvb_lip_errors(stacking_lip, height_units, w, first, layer));
     assert(len(errs) == 0, _gvb_join(errs));
     for (msg = gvb_warnings(nozzle, w, layer)) echo(msg);
     z_floor = gvb_base_z_floor(base_style, first, layer);
-    z_top = gvb_z_top(height_units, w, first, layer);
+    z_top = gvb_z_top(height_units, w, first, layer, stacking_lip);
+    rim = gvb_rim_clear(height_units, w, first, layer, stacking_lip);
     _gvb_echo_settings(w, layer, first, gvb_base_bottom_layers(base_style, first, layer), z_floor, z_top);
     if (handles) {
-        prof = gvb_handle_profile(z_floor, z_top);
+        prof = gvb_handle_profile(z_floor, z_top, rim);
         echo(str("GVB_SETTING handle_height=", prof[0]));
         echo(str("GVB_SETTING handle_depth=", prof[1]));
+    }
+    if (stacking_lip) {
+        op = gvb_lip_opening(grid_x, grid_y);
+        echo(str("GVB_SETTING stack_pitch=", gvb_seat_pitch(height_units, w, first, layer, true)));
+        echo(str("GVB_SETTING lip_start=", gvb_lip_z_start(height_units, w)));
+        echo(str("GVB_SETTING lip_opening=", op[0], "x", op[1]));
     }
     if (magnets) {
         echo(str("GVB_SETTING magnet_holes=", 4 * grid_x * grid_y));
@@ -438,40 +548,50 @@ module gvb_bin(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
     gvb_base(base_style, grid_x, grid_y, w, foot_wall_lines, first, layer, solid_feet,
              magnets, magnet_diameter, magnet_depth);
     difference() {
-        translate([0, 0, z_floor - GVB_SLICE]) linear_extrude(z_top - z_floor + GVB_SLICE)
-            gvb_rounded_rect(gvb_outline_size(grid_x, grid_y), gvb_top_radius());
-        if (handles) gvb_handle_cutters(grid_x, grid_y, handle_ends, z_floor, z_top);
+        if (stacking_lip)
+            gvb_lip_wall(grid_x, grid_y, height_units, w, first, layer, z_floor);
+        else
+            translate([0, 0, z_floor - GVB_SLICE]) linear_extrude(z_top - z_floor + GVB_SLICE)
+                gvb_rounded_rect(gvb_outline_size(grid_x, grid_y), gvb_top_radius());
+        if (handles) gvb_handle_cutters(grid_x, grid_y, handle_ends, z_floor, z_top, rim);
     }
 }
 
 // === test helpers ===
 
 // Height of the seated bin's bottom above this bin's bottom.
-function gvb_seat_pitch(height_units, w, first, layer) =
-    gvb_z_top(height_units, w, first, layer) - (gvb_foot_height() - w);
+function gvb_seat_pitch(height_units, w, first, layer, lip = false) =
+    lip ? gvb_lip_z_seat(height_units)
+    : gvb_z_top(height_units, w, first, layer) - (gvb_foot_height() - w);
 
 // The bin as vase mode prints it: hollow above z_floor with a wall of width w.
 // Used only by tests (virtual stacking, overlap checks).
 module gvb_as_printed(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
                       first_layer_height, foot_wall_lines, solid_feet, base_style,
                       handles = false, handle_ends = "short",
-                      magnet_holes = false, magnet_diameter = 6.5, magnet_depth = 2.4) {
+                      magnet_holes = false, magnet_diameter = 6.5, magnet_depth = 2.4,
+                      stacking_lip = false) {
     w = gvb_line_width(nozzle, line_width);
     layer = gvb_layer_height(nozzle, layer_height);
     first = gvb_first_layer(layer, first_layer_height);
     z_floor = gvb_base_z_floor(base_style, first, layer);
-    z_top = gvb_z_top(height_units, w, first, layer);
+    z_top = gvb_z_top(height_units, w, first, layer, stacking_lip);
+    rim = gvb_rim_clear(height_units, w, first, layer, stacking_lip);
     outline = gvb_outline_size(grid_x, grid_y);
     difference() {
         gvb_bin(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
                 first_layer_height, foot_wall_lines, solid_feet, base_style,
-                handles, handle_ends, magnet_holes, magnet_diameter, magnet_depth);
+                handles, handle_ends, magnet_holes, magnet_diameter, magnet_depth,
+                stacking_lip);
         difference() {
-            translate([0, 0, z_floor]) linear_extrude(z_top - z_floor + 1)
-                offset(delta = -w) gvb_rounded_rect(outline, gvb_top_radius());
+            if (stacking_lip)
+                _gvb_lip_hollow(grid_x, grid_y, height_units, w, first, layer, z_floor);
+            else
+                translate([0, 0, z_floor]) linear_extrude(z_top - z_floor + 1)
+                    offset(delta = -w) gvb_rounded_rect(outline, gvb_top_radius());
             // keep the pocket's own wall: the cutter grown by w
             if (handles) minkowski() {
-                gvb_handle_cutters(grid_x, grid_y, handle_ends, z_floor, z_top);
+                gvb_handle_cutters(grid_x, grid_y, handle_ends, z_floor, z_top, rim);
                 cube(2 * w, center = true);
             }
         }

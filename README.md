@@ -88,6 +88,29 @@ above and below it, so the bin still prints as one spiral, and the footprint doe
 - **Inside the bin:** each pocket shows as a bump up to 9 mm deep on the inside of the wall.
 - The slicer settings don't change. The console also echoes `handle_height` and
   `handle_depth`.
+- With the stacking lip on, the pocket's top sits 0.5 mm below where the lip starts
+  instead (about 5.8 mm below the rim with a 0.8 mm nozzle). 4 units still works.
+
+## Stacking lip
+
+Set `stacking_lip = true` to give the top of the bin a socket that the bin above drops
+its feet into, so a stack can't slide apart. The single wall forms it: near the top it
+steps inward at 45°, then flares back out to the full outline. Its inside follows the
+Gridfinity foot (0.8 mm chamfer, 1.8 mm straight, then the 45° seat), so the outside of
+the upper bin's outer feet sits on the inside of the wall. It still prints as one spiral
+and every slope is 45°.
+
+- **Pitch:** stacked bins sit exactly 7 mm per height unit apart. The rim is snapped
+  down to a layer, which only trims the top of the 45° seat.
+- **Narrower opening:** the lip narrows the top of the bin to the size of a foot's
+  bottom, 2.95 mm in from the outline on each side (35.6 × 35.6 mm on a 1×1). That is
+  2.95 − line width (about 1.9 mm) narrower per side than the plain wall's inside.
+  The lip takes the top 5.6 mm or so of the wall.
+- **Fit:** the socket has no clearance: it's the exact foot shape. The seat is a 45°
+  face, so a slightly oversized print just sits a little higher. Not print-tested yet.
+- Only bins of the same size nest in each other's lip.
+- The console also echoes `stack_pitch`, `lip_start` (where the step-in starts) and
+  `lip_opening`. Very wide lines (around 2 mm) leave no seat and stop with a `GVB error:`.
 
 ## Magnet holes
 
@@ -130,14 +153,17 @@ centre in X and Y.
 | `handle_ends` | `short` or `long`: which pair of walls gets the pockets |
 | `magnet_holes` | Add 4 magnet holes per cell in the feet (see Magnet holes) |
 | `magnet_diameter`, `magnet_depth` | Hole size in mm (default 6.5 × 2.4, for 6 × 2 mm magnets) |
+| `stacking_lip` | Form a stacking socket at the top of the wall (see Stacking lip) |
 
 Bad inputs stop the render with a `GVB error:` message. Risky ones print a `GVB warning:`.
 
 ## Limits
 
-- **Stacking is best-effort.** There's no formed stacking lip: a bin on top rests on
-  the rim of the one below, which is fine for small, light bins. The rim height is set
-  so stacked bins sit about 7 mm per unit apart (within about one layer).
+- **Stacking without the lip is best-effort.** By default a bin on top rests on the
+  rim of the one below, which is fine for small, light bins. The rim height is set so
+  stacked bins sit about 7 mm per unit apart (within about one layer). Turn on
+  `stacking_lip` for a formed socket at exactly 7 mm per unit; it narrows the top
+  opening by about 2.95 mm per side and isn't print-tested yet.
 - No dividers or label tabs yet. Carry handles are finger pockets, not see-through holes.
 - Magnet holes are plain glue-in pockets: no screw holes, crush ribs or side-insert
   ("refined") holes. They are not print-tested yet; the press-fit diameter needs a test
