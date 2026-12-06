@@ -88,6 +88,88 @@ above and below it, so the bin still prints as one spiral, and the footprint doe
 - **Inside the bin:** each pocket shows as a bump up to 9 mm deep on the inside of the wall.
 - The slicer settings don't change. The console also echoes `handle_height` and
   `handle_depth`.
+- With the stacking lip on, the pocket's top sits 0.5 mm below where the lip starts
+  instead (about 5.8 mm below the rim with a 0.8 mm nozzle). 4 units still works.
+
+## Stacking lip
+
+Set `stacking_lip = true` to give the top of the bin a socket that the bin above drops
+its feet into, so a stack can't slide apart. The single wall forms it: near the top it
+steps inward at 45°, then flares back out at 45° toward the full outline. Its inside
+follows the Gridfinity foot (0.8 mm chamfer, 1.8 mm straight, then the 45° seat), so
+the outside of the upper bin's outer feet sits on the inside of the wall. It still
+prints as one spiral and every slope is 45°.
+
+- **Pitch:** stacked bins sit exactly 7 mm per height unit apart. The rim is snapped
+  down to a layer, which only trims the top of the 45° seat: the final flare stops
+  short of the full outline by less than one layer height per side (0.1–0.3 mm with
+  the 0.8 mm nozzle defaults, depending on `height_units`).
+- **Narrower opening:** the lip's throat, its narrowest point and level with where the
+  bin above rests, is the size of a foot's bottom: 2.95 mm in from the outline on each
+  side (35.6 × 35.6 mm on a 1×1). That is 2.95 − line width (about 1.9 mm) narrower per
+  side than the plain wall's inside. Above the throat the wall flares back out, so at
+  the very top the inside is only about 1.2–1.4 mm in from the outline (0.8 mm nozzle
+  defaults). The lip takes the top 5.6 mm or so of the wall.
+- **Fit:** the socket has no clearance: it's the exact foot shape. The seat is a 45°
+  face, so a slightly oversized print just sits a little higher. Not print-tested yet.
+- Only bins of the same size nest in each other's lip.
+- The console also echoes `stack_pitch`, `lip_start` (where the step-in starts) and
+  `lip_opening`. Very wide lines (around 2 mm) leave no seat and stop with a `GVB error:`.
+
+## Magnet holes
+
+Set `magnet_holes = true` to add 4 magnet pockets to the bottom of each foot, for
+6 × 2 mm magnets and magnetic baseplates. Size and layout follow
+gridfinity-rebuilt-openscad: 6.5 mm across, 2.4 mm deep, 13 mm out from each cell's
+centre in X and Y.
+
+- **Where:** the holes are in the base, which prints as normal layers, so vase mode
+  isn't affected. The spiral wall above the floor is unchanged.
+- **Hollow feet:** each hole gets a solid boss inside the hollow foot, with 3 solid
+  layers over the hole so its bridged roof prints cleanly. With `solid_feet = true`
+  the holes are simply cut out.
+- **Fit (press fit vs glue):** 6.5 mm is a loose fit: drop the magnet in with a dab of
+  glue (CA or epoxy). For a press fit, try about 6.1–6.2 mm, after a test print: how
+  tight it ends up depends on your printer, nozzle and filament. Check the magnets'
+  polarity matches the baseplate before the glue sets.
+- **Depth:** 2.4 mm suits 2 mm magnets. The hole top is rounded up to a whole layer.
+  The script stops with a `GVB error:` if the hole is too wide for the foot (its edge
+  must stay at least one line width inside the foot's bottom edge; about 7.5 mm max at
+  a 1.05 mm line width) or too deep to leave the 3-layer roof below the floor (about
+  4.8 mm max with hollow feet at 0.4 mm layers). Both messages give the largest value
+  that fits.
+- The slicer settings don't change. The console also echoes `magnet_holes` (the
+  count), `magnet_diameter`, `magnet_depth` and `magnet_roof_top`.
+
+## Label recess
+
+A label shelf that sticks out over the inside of the bin can't print in vase mode. Set
+`label = true` instead to get a shallow recessed panel on the **outside** of one wall,
+sized for 12 mm label tape (Brother P-touch, Dymo) or a paper slip.
+
+- **Which wall:** `label_wall = "front"` (−Y, the default), `back` (+Y), `left` (−X) or
+  `right` (+X).
+- **Size:** the flat back of the panel is `label_height` + 0.5 mm tall (12.5 mm by
+  default). The panel's top and bottom slope at 45°, so the opening on the wall is
+  `label_height` + 0.5 + 2 × depth tall (14.9 mm by default).
+- **Depth:** auto is 1.2 mm, or one line width (rounded up to 0.01 mm) if that's more.
+  Set `label_depth` (up to 5 mm) to change it; under one line width gives a warning.
+- **Width:** auto is the wall length minus 16 mm (8 mm clear of each corner), up to 80 mm:
+  25.5 mm on a one-cell wall, 67.5 mm on two cells, 80 mm on three or more. Set
+  `label_width` (10 mm or more) to choose; it can't come closer than 8 mm to a corner.
+- **Placement:** the panel's top is 5 mm below the rim, like the handles, so stacked bins
+  still rest on an unbroken edge. With the stacking lip on it sits 0.5 mm below where
+  the lip starts instead (5.8–6 mm below the rim with a 0.8 mm nozzle), like the
+  handles.
+- **Height:** a 12 mm label needs a bin 4 units tall, with or without the stacking lip.
+  The lip moves the panel down about 1 mm, so a few label heights need one more unit
+  with it (a 14 mm label: 4 units, or 5 with the lip). A shorter bin stops with an
+  error giving the minimum `height_units`.
+- **With handles:** the label can't share a wall with a handle. Handles take a pair of
+  opposite walls, so with handles on the X walls put the label on `front` or `back`, and
+  the other way round. A clash stops with an error.
+- **Inside the bin:** the panel shows as a 1.2 mm bump on the inside of the wall.
+- The console echoes `label_width`, `label_height`, `label_depth` and `label_recess_height`.
 
 ## Scoop
 
@@ -112,6 +194,14 @@ the scoop depth and rises to the full outline along a concave curve.
   pocket. Auto depth shrinks to fit; if less than 1.5 mm fits, or your depth doesn't fit,
   the script stops with an error saying what to change (usually `height_units` 6 or more).
   Pockets on the other walls don't affect the scoop.
+- **With the stacking lip:** the scoop stays below the lip's rim clearance (0.5 mm below
+  where the lip starts, like handles and the label), so auto depth is a little smaller:
+  3.8 mm at 3 units and 6.13 mm at 4 units (0.8 mm nozzle); 7.5 mm from 5 units up.
+- **With a label on the same wall:** the label recess stays at the top and the scoop goes
+  below it, so auto depth shrinks to fit (2.46 mm for a 12 mm label at 4 units). If less
+  than 1.5 mm fits, the script stops with an error giving the minimum `height_units`, or
+  move the scoop or the label to another wall. A label on another wall doesn't matter.
+- **With magnet holes:** no effect; the holes are in the base.
 - The console echoes `scoop_depth` and `scoop_rise`. The slicer settings don't change.
 
 ## Parameters
@@ -128,6 +218,13 @@ the scoop depth and rises to the full outline along a concave curve.
 | `base_style` | `printed` for now; a pure vase-mode base is planned |
 | `handles` | Add carry finger pockets (see Carry handles) |
 | `handle_ends` | `short` or `long`: which pair of walls gets the pockets |
+| `magnet_holes` | Add 4 magnet holes per cell in the feet (see Magnet holes) |
+| `magnet_diameter`, `magnet_depth` | Hole size in mm (default 6.5 × 2.4, for 6 × 2 mm magnets) |
+| `stacking_lip` | Form a stacking socket at the top of the wall (see Stacking lip) |
+| `label` | Add a recessed label panel (see Label recess) |
+| `label_wall` | `front` (−Y), `back` (+Y), `left` (−X) or `right` (+X) |
+| `label_height` | Height of the label it holds, in mm (default 12) |
+| `label_depth`, `label_width` | Recess depth and width in mm. 0 = auto |
 | `scoop` | Curve one wall up from the floor for scooping parts (see Scoop) |
 | `scoop_wall` | `front` (−Y), `back`, `left` or `right` |
 | `scoop_depth` | How far in the wall starts at the floor, mm. 0 = auto |
@@ -136,10 +233,19 @@ Bad inputs stop the render with a `GVB error:` message. Risky ones print a `GVB 
 
 ## Limits
 
-- **Stacking is best-effort.** There's no formed stacking lip: a bin on top rests on
-  the rim of the one below, which is fine for small, light bins. The rim height is set
-  so stacked bins sit about 7 mm per unit apart (within about one layer).
-- No dividers, magnet holes or label tabs yet. Carry handles are finger pockets, not see-through holes.
+- **Stacking without the lip is best-effort.** By default a bin on top rests on the
+  rim of the one below, which is fine for small, light bins. The rim height is set so
+  stacked bins sit about 7 mm per unit apart (within about one layer). Turn on
+  `stacking_lip` for a formed socket at exactly 7 mm per unit; its throat (the
+  narrowest point) is 2.95 mm in from the outline on each side, and it isn't
+  print-tested yet.
+- No dividers or overhanging label tabs (a tab can't print in vase mode). Carry handles
+  are finger pockets, not see-through holes.
+- The label recess is a shallow panel on the outside of one wall, on one wall only, and
+  not on a wall that has a handle. It needs a bin at least 4 units tall for a 12 mm label.
+- Magnet holes are plain glue-in pockets: no screw holes, crush ribs or side-insert
+  ("refined") holes. They are not print-tested yet; the press-fit diameter needs a test
+  print on your printer.
 - The scoop is on one wall only, and it is a lean of the wall, not a true fillet: its
   bottom starts at 45°, never flat, and it leaves a small ledge outside that wall. A scoop
   and handle pockets on the same wall need a tall bin (6 units for a useful scoop).

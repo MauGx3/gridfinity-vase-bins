@@ -10,8 +10,10 @@ def test_self_contained():
 
 def test_customizer_groups_and_vase_note():
     src = SCAD.read_text()
-    for group in ("/* [Bin] */", "/* [Printing] */", "/* [Advanced] */", "/* [Handles] */", "/* [Scoop] */", "/* [Hidden] */"):
+    for group in ("/* [Bin] */", "/* [Printing] */", "/* [Advanced] */", "/* [Handles] */", "/* [Magnets] */",
+                  "/* [Stacking lip] */", "/* [Label] */", "/* [Scoop] */", "/* [Hidden] */"):
         assert group in src
+    assert src.index("/* [Stacking lip] */") < src.index("/* [Label] */") < src.index("/* [Scoop] */") < src.index("/* [Hidden] */")
     preamble = src.split("/* [Bin] */")[0].lower()          # note before the first group
     assert "vase mode" in preamble and "bottom shell layers" in preamble
 
