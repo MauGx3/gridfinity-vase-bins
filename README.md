@@ -171,6 +171,44 @@ sized for 12 mm label tape (Brother P-touch, Dymo) or a paper slip.
 - **Inside the bin:** the panel shows as a 1.2 mm bump on the inside of the wall.
 - The console echoes `label_width`, `label_height`, `label_depth` and `label_recess_height`.
 
+## Strength: ribs, beads and the top hoop
+
+A vase-mode bin is a single 1 mm wall, so big bins flex: long walls bow and the open top
+edge squeezes in when you grab it. Vase mode can't make the wall thicker, but it can
+shape it. All of these are off by default.
+
+- **Ribs** (`wall_ribs = true`): vertical V-grooves pressed into each wall, like
+  corrugated card. They stop flat walls bowing. Each groove is `groove_depth` deep
+  (default 2 mm) and twice as wide, `rib_pitch` apart (default 10 mm), at least 8 mm
+  from the corners: 3 per one-cell wall, 7 per two-cell wall. They run from 2 mm above
+  the floor to just under the rim clearance and end in 45° points, so nothing overhangs.
+  Walls with a handle or the label recess get no ribs.
+- **Beads** (`wall_beads = 1` to `4`): horizontal V-grooves all the way round, like
+  the rings on a tin can. They stop the top edge squeezing in. The top bead sits just
+  under the rim clearance; the others are spaced evenly below it. Next to a handle or
+  label the bead is filled back in, so it stops 3 mm short of the pocket.
+- **Top hoop** (`top_hoop = true`, then render again with `part = "hoop"`): a ring
+  you print separately, **normally (spiral vase off)**, and drop into the bin from the
+  top. It works like a thicker rim. It sits just under the rim clearance, so stacked
+  bins still seat. With beads it rests on the top bead (with ribs only, on the rib
+  tops); without either it is held by friction only and you get a warning.
+  - Default size: 6 mm tall (`hoop_height`), 3.15 mm thick on a 0.8 nozzle (auto:
+    whole line widths, at least 2.5 mm; `hoop_thickness`), with 0.2 mm clearance to
+    the wall (`hoop_clearance`; raise it if the hoop is too tight).
+  - With the label recess the hoop gets a notch that slides past the recess's bump on
+    the inside of the wall.
+  - Not with handles (the 9 mm pocket would cut the ring in two) or the stacking lip
+    (the hoop can't pass the lip's narrow throat). Both stop with an error.
+  - Render the bin with `top_hoop = true` too: that leaves the hoop's 6 mm free of
+    ribs and beads. Use the same size and options for the bin and the hoop.
+- **Height:** ribs need a bin 3 units tall, one bead 3 units, a bead plus the hoop
+  4 units (at default settings). A shorter bin stops with an error giving the minimum
+  `height_units`.
+- **Inside the bin:** each groove shows as a ridge on the inside, so the bin holds a
+  little less.
+- The console echoes `ribs` (how many), `rib_span`, `bead_tops`, `groove_depth`, and
+  `hoop_bottom` / `hoop_thickness` / `hoop_size` (the hoop's outer size).
+
 ## Parameters
 
 | Parameter | What it does |
@@ -192,6 +230,12 @@ sized for 12 mm label tape (Brother P-touch, Dymo) or a paper slip.
 | `label_wall` | `front` (−Y), `back` (+Y), `left` (−X) or `right` (+X) |
 | `label_height` | Height of the label it holds, in mm (default 12) |
 | `label_depth`, `label_width` | Recess depth and width in mm. 0 = auto |
+| `wall_ribs`, `rib_pitch` | Vertical V-grooves in the walls, and their spacing in mm (see Strength) |
+| `wall_beads` | Horizontal V-grooves round the bin, 0–4 |
+| `groove_depth` | Depth of ribs and beads in mm (default 2, up to 4) |
+| `top_hoop` | Leave room under the rim for the separately printed hoop |
+| `hoop_height`, `hoop_thickness`, `hoop_clearance` | Hoop size in mm (thickness 0 = auto) |
+| `part` | `bin` (vase mode) or `hoop` (print normally) |
 
 Bad inputs stop the render with a `GVB error:` message. Risky ones print a `GVB warning:`.
 
@@ -211,6 +255,8 @@ Bad inputs stop the render with a `GVB error:` message. Risky ones print a `GVB 
   ("refined") holes. They are not print-tested yet; the press-fit diameter needs a test
   print on your printer.
 - 0.4 mm prints and seats, but its 0.5 mm wall is thin.
+- Ribs, beads and the top hoop are not print-tested yet. The hoop's 0.2 mm clearance
+  may need adjusting for your printer.
 
 ## MakerWorld notes
 
