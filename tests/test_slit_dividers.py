@@ -393,3 +393,72 @@ def test_magnets_and_dividers_render(tmp_path):
     assert trimesh.load(out).is_watertight
     for z in (float(s["z_floor"]) + 0.2, 15, float(s["divider_top"]) + 0.2):
         assert len(section_polygons(out, z)) == 1, z
+
+
+# --- with the strength options (#9): ribs, beads, top hoop ---
+
+def intersect_volume(tmp_path, a, b):
+    out = tmp_path / "x.stl"
+    r = scad_run({}, out, top=f"intersection() {{ {a} {b} }}")
+    assert "ERROR" not in r.stderr, r.stderr
+    if not out.exists() or out.stat().st_size == 0:
+        return 0.0
+    m = trimesh.load(out, force="mesh")
+    return 0.0 if m.is_empty else abs(m.volume)
+
+
+def test_rib_spots_skip_fins():
+    avoid = scad_eval("gvb_divider_rib_avoid(2, 0, 0, 2, 1, 1.05, 2)")
+    assert avoid[0] == "x" and avoid[1] == pytest.approx([-13.57, 13.57], abs=0.01)
+    assert avoid[2] == pytest.approx(2 + 0.075 + 2.1)
+    avoid_s = "gvb_divider_rib_avoid(2, 0, 0, 2, 1, 1.05, 2)"
+    all_ = scad_eval('gvb_rib_spots_on(2, 1, "front", 10, 2)')
+    kept = scad_eval(f'gvb_rib_spots_on(2, 1, "front", 10, 2, {avoid_s})')
+    assert len(kept) < len(all_)
+    assert all(min(abs(y - p) for p in avoid[1]) >= avoid[2] for y in kept)
+    # walls parallel to the fins keep all their ribs
+    assert scad_eval(f'gvb_rib_spots_on(2, 1, "left", 10, 2, {avoid_s})') == \
+        scad_eval('gvb_rib_spots_on(2, 1, "left", 10, 2)')
+    assert scad_eval('gvb_divider_rib_avoid(0, 0, 0, 2, 1, 1.05, 2)') == ["", [], 0]
+
+
+def test_ribs_and_dividers(tmp_path):
+    _, r0 = render(tmp_path, "r0.stl", grid_x=2, grid_y=1, height_units=4, wall_ribs=True)
+    out, r = render(tmp_path, grid_x=2, grid_y=1, height_units=4, wall_ribs=True, dividers_x=2)
+    s = settings(r)
+    assert int(s["ribs"]) == 16 and int(settings(r0)["ribs"]) == 20     # 2 ribs per fin wall left out
+    z_floor, z_fin = float(s["z_floor"]), float(s["divider_top"])
+    for z in (z_floor + 0.2, z_floor + 4, 15, z_fin - 0.2, z_fin + 0.2):
+        polys = section_polygons(out, z)
+        assert len(polys) == 1 and len(polys[0].interiors) == 0, z
+    p = section_polygons(out, 15)[0]
+    for x in (-13.57, 13.57):
+        assert not p.contains(Point(x, 15.0)) and not p.contains(Point(x, -15.0))   # slits
+        assert p.contains(Point(x + 0.4, -20.75 + 0.3))                           # no rib at the fin root
+
+
+def test_beads_and_dividers(tmp_path):
+    out, r = render(tmp_path, grid_x=1, grid_y=1, height_units=6, wall_beads=2, dividers_y=1)
+    s = settings(r)
+    tops = [float(t) for t in s["bead_tops"].split(",")]
+    z_floor, z_fin = float(s["z_floor"]), float(s["divider_top"])
+    for z in [z_floor + 0.2] + [t - 2 for t in tops] + [t - 0.5 for t in tops] + [z_fin + 0.2]:
+        polys = section_polygons(out, z)
+        assert len(polys) == 1 and len(polys[0].interiors) == 0, z
+        if z < z_fin:
+            assert not polys[0].contains(Point(15, 0)) and not polys[0].contains(Point(-15, 0)), z
+
+
+def test_hoop_and_dividers(tmp_path):
+    out, r = render(tmp_path, height_units=6, wall_beads=1, top_hoop=True, dividers_x=2)
+    s = settings(r)
+    assert float(s["divider_top"]) <= float(s["hoop_bottom"]) + 1e-6
+    assert float(s["divider_top"]) == pytest.approx(34.4)
+    p = section_polygons(out, float(s["hoop_bottom"]) + 1)[0]          # hoop zone: no slits
+    assert p.contains(Point(-6.57, 20.3)) and p.contains(Point(6.57, -20.3))
+    args = ('1, 1, 6, 0.8, 0, 0, 0, 2, false, "printed", wall_beads=1, top_hoop=true, dividers_x=2')
+    assert intersect_volume(tmp_path, f"gvb_as_printed({args});", f"gvb_hoop({args}, in_place=true);") < 0.05
+    # the hoop part renders the same with dividers set
+    h = tmp_path / "h.stl"
+    r = scad_run({"part": "hoop", "top_hoop": True, "wall_beads": 1, "height_units": 6, "dividers_x": 2}, h)
+    assert r.returncode == 0 and settings(r)["part"] == "hoop" and trimesh.load(h).is_watertight

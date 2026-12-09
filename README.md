@@ -143,6 +143,10 @@ in the middle, so the wall stays one loop.
 - With `label` on, fins must not cut through the label recess. If the label is on a wall the fins
   come out of and a fin lands inside the recess's width, the script stops with an error: narrow
   `label_width`, move the label to a wall parallel to the fins, or split the other axis.
+- With `wall_ribs` on, ribs that would land on a fin (within the rib's half width plus a line
+  width either side) are left out on the walls the fins come out of; `ribs` in the console
+  counts only the ribs made. `wall_beads` run round the whole bin, and the slits cut through
+  them. With `top_hoop` on, the fins stop under the hoop, so it drops in over them.
 - With `scoop` on a wall the fins come out of, the slits run through the scooped face, so those
   fins start at the scooped wall and are shorter at the floor (the gap in the middle stays the
   same). A scoop on a wall parallel to the fins must leave the outer fins clear, or it's an error.
@@ -242,6 +246,46 @@ the scoop depth and rises to the full outline along a concave curve.
 - **With magnet holes:** no effect; the holes are in the base.
 - The console echoes `scoop_depth` and `scoop_rise`. The slicer settings don't change.
 
+## Strength: ribs, beads and the top hoop
+
+A vase-mode bin is a single 1 mm wall, so big bins flex: long walls bow and the open top
+edge squeezes in when you grab it. Vase mode can't make the wall thicker, but it can
+shape it. All of these are off by default.
+
+- **Ribs** (`wall_ribs = true`): vertical V-grooves pressed into each wall, like
+  corrugated card. They stop flat walls bowing. Each groove is `groove_depth` deep
+  (default 2 mm) and twice as wide, `rib_pitch` apart (default 10 mm), at least 8 mm
+  from the corners: 3 per one-cell wall, 7 per two-cell wall. They run from 2 mm above
+  the floor to just under the rim clearance and end in 45° points, so nothing overhangs.
+  Walls with a handle, the label recess or the scoop get no ribs.
+- **Beads** (`wall_beads = 1` to `4`): horizontal V-grooves all the way round, like
+  the rings on a tin can. They stop the top edge squeezing in. The top bead sits just
+  under the rim clearance; the others are spaced evenly below it. Next to a handle or
+  label the bead is filled back in, so it stops 3 mm short of the pocket.
+- **Top hoop** (`top_hoop = true`, then render again with `part = "hoop"`): a ring
+  you print separately, **normally (spiral vase off)**, and drop into the bin from the
+  top. It works like a thicker rim. It sits just under the rim clearance, so stacked
+  bins still seat. With beads it rests on the top bead (with ribs only, on the rib
+  tops); without either it is held by friction only and you get a warning.
+  - Default size: 6 mm tall (`hoop_height`), 3.15 mm thick on a 0.8 nozzle (auto:
+    whole line widths, at least 2.5 mm; `hoop_thickness`), with 0.2 mm clearance to
+    the wall (`hoop_clearance`; raise it if the hoop is too tight).
+  - With the label recess the hoop gets a notch that slides past the recess's bump on
+    the inside of the wall.
+  - Not with handles (the 9 mm pocket would cut the ring in two) or the stacking lip
+    (the hoop can't pass the lip's narrow throat). Both stop with an error.
+  - Render the bin with `top_hoop = true` too: that leaves the hoop's 6 mm free of
+    ribs and beads. Use the same size and options for the bin and the hoop.
+- **With the scoop:** beads follow the scoop's lean, and the scoop must stay below the
+  hoop (an explicit `scoop_depth` that rises into it stops with an error).
+- **Height:** ribs need a bin 3 units tall, one bead 3 units, a bead plus the hoop
+  4 units (at default settings). A shorter bin stops with an error giving the minimum
+  `height_units`.
+- **Inside the bin:** each groove shows as a ridge on the inside, so the bin holds a
+  little less.
+- The console echoes `ribs` (how many), `rib_span`, `bead_tops`, `groove_depth`, and
+  `hoop_bottom` / `hoop_thickness` / `hoop_size` (the hoop's outer size).
+
 ## Parameters
 
 | Parameter | What it does |
@@ -266,6 +310,12 @@ the scoop depth and rises to the full outline along a concave curve.
 | `scoop` | Curve one wall up from the floor for scooping parts (see Scoop) |
 | `scoop_wall` | `front` (−Y), `back`, `left` or `right` |
 | `scoop_depth` | How far in the wall starts at the floor, mm. 0 = auto |
+| `wall_ribs`, `rib_pitch` | Vertical V-grooves in the walls, and their spacing in mm (see Strength) |
+| `wall_beads` | Horizontal V-grooves round the bin, 0–4 |
+| `groove_depth` | Depth of ribs and beads in mm (default 2, up to 4) |
+| `top_hoop` | Leave room under the rim for the separately printed hoop |
+| `hoop_height`, `hoop_thickness`, `hoop_clearance` | Hoop size in mm (thickness 0 = auto) |
+| `part` | `bin` (vase mode) or `hoop` (print normally) |
 | `dividers_x`, `dividers_y` | EXPERIMENTAL: number of slit dividers across X or Y (one axis at a time; see Dividers) |
 | `divider_slit` | Slit width in mm. 0 = auto (0.15) |
 | `divider_gap` | Opening between the fin ends in mm. 0 = auto (2 line widths, at least 2) |
@@ -294,6 +344,8 @@ Bad inputs stop the render with a `GVB error:` message. Risky ones print a `GVB 
   bottom starts at 45°, never flat, and it leaves a small ledge outside that wall. A scoop
   and handle pockets on the same wall need a tall bin (6 units for a useful scoop).
 - 0.4 mm prints and seats, but its 0.5 mm wall is thin.
+- Ribs, beads and the top hoop are not print-tested yet. The hoop's 0.2 mm clearance
+  may need adjusting for your printer.
 
 ## MakerWorld notes
 
