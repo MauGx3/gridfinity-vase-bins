@@ -274,3 +274,28 @@ def test_hoop_errors_and_warning(tmp_path):
     assert r.returncode != 0 and "stacking lip" in r.stderr
     r = scad_run({"part": "hoop", "top_hoop": False, "wall_beads": 1}, None)
     assert "top_hoop is off" in r.stderr
+
+
+# --- with the scoop ---
+
+def test_ribs_skip_the_scoop_wall():
+    assert scad_eval('gvb_rib_walls(1, 1, false, "short", false, "front", true, "front")') == \
+        ["back", "left", "right"]
+
+
+@pytest.mark.parametrize("case", [
+    dict(scoop=True, wall_ribs=True, wall_beads=2, height_units=5),
+    dict(scoop=True, wall_beads=1, top_hoop=True, label=True, label_wall="back", height_units=5),
+], ids=["ribs-beads", "hoop-label"])
+def test_scoop_one_outline(tmp_path, case):
+    test_one_outline_and_45_degrees_above_the_floor(tmp_path, case)
+
+
+def test_scoop_into_hoop_fails(tmp_path):
+    r = scad_run({"scoop": True, "scoop_depth": 7.5, "top_hoop": True, "wall_beads": 1}, tmp_path / "b.stl")
+    assert r.returncode != 0 and "rises into the top hoop" in r.stderr
+
+
+def test_hoop_fits_with_scoop(tmp_path):
+    args = BASE.format(u=5) + ", scoop=true, wall_beads=1, top_hoop=true"
+    assert intersect_volume(tmp_path, f"gvb_as_printed({args});", f"gvb_hoop({args}, in_place=true);") < 0.05
