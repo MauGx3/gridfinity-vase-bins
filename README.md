@@ -171,6 +171,39 @@ sized for 12 mm label tape (Brother P-touch, Dymo) or a paper slip.
 - **Inside the bin:** the panel shows as a 1.2 mm bump on the inside of the wall.
 - The console echoes `label_width`, `label_height`, `label_depth` and `label_recess_height`.
 
+## Scoop
+
+Set `scoop = true` to curve the inside of one wall up from the floor, so small parts
+slide out with a finger instead of hiding in the corner. Vase mode has no separate
+inside fillet: the wall itself leans. At the floor the chosen wall starts moved in by
+the scoop depth and rises to the full outline along a concave curve.
+
+- **Shape:** a 45° chamfer at the bottom that blends into a quarter-circle arc (radius
+  twice the depth) ending vertical. The wall never leans flatter than 45°, so it prints
+  without support. It rises about 1.83 × the depth.
+- **Which wall:** `scoop_wall = "front"` (−Y, the default), `back` (+Y), `left` (−X) or `right` (+X).
+- **Depth:** `scoop_depth = 0` picks it for you: a third of the space between the floor
+  and the rim clearance, at most 7.5 mm (about 13.7 mm of rise). That gives 1.8 mm at
+  2 units, 4.2 mm at 3 units, 6.5 mm at 4 units and 7.5 mm from 5 units up (0.8 mm nozzle).
+  Set a number to choose it yourself; it must stay below the 5 mm rim clearance and at
+  most a third of the bin's size across that wall.
+- **Outside:** the base stays full size, so a small ledge (as wide as the depth) shows on
+  the outside of that wall, just above the feet.
+- **With handles:** if the pockets land on the scoop's wall (for example `scoop_wall =
+  "front"` with `handle_ends = "long"` on a square bin), the scoop has to fit below the
+  pocket. Auto depth shrinks to fit; if less than 1.5 mm fits, or your depth doesn't fit,
+  the script stops with an error saying what to change (usually `height_units` 6 or more).
+  Pockets on the other walls don't affect the scoop.
+- **With the stacking lip:** the scoop stays below the lip's rim clearance (0.5 mm below
+  where the lip starts, like handles and the label), so auto depth is a little smaller:
+  3.8 mm at 3 units and 6.13 mm at 4 units (0.8 mm nozzle); 7.5 mm from 5 units up.
+- **With a label on the same wall:** the label recess stays at the top and the scoop goes
+  below it, so auto depth shrinks to fit (2.46 mm for a 12 mm label at 4 units). If less
+  than 1.5 mm fits, the script stops with an error giving the minimum `height_units`, or
+  move the scoop or the label to another wall. A label on another wall doesn't matter.
+- **With magnet holes:** no effect; the holes are in the base.
+- The console echoes `scoop_depth` and `scoop_rise`. The slicer settings don't change.
+
 ## Parameters
 
 | Parameter | What it does |
@@ -192,6 +225,9 @@ sized for 12 mm label tape (Brother P-touch, Dymo) or a paper slip.
 | `label_wall` | `front` (−Y), `back` (+Y), `left` (−X) or `right` (+X) |
 | `label_height` | Height of the label it holds, in mm (default 12) |
 | `label_depth`, `label_width` | Recess depth and width in mm. 0 = auto |
+| `scoop` | Curve one wall up from the floor for scooping parts (see Scoop) |
+| `scoop_wall` | `front` (−Y), `back`, `left` or `right` |
+| `scoop_depth` | How far in the wall starts at the floor, mm. 0 = auto |
 
 Bad inputs stop the render with a `GVB error:` message. Risky ones print a `GVB warning:`.
 
@@ -210,6 +246,9 @@ Bad inputs stop the render with a `GVB error:` message. Risky ones print a `GVB 
 - Magnet holes are plain glue-in pockets: no screw holes, crush ribs or side-insert
   ("refined") holes. They are not print-tested yet; the press-fit diameter needs a test
   print on your printer.
+- The scoop is on one wall only, and it is a lean of the wall, not a true fillet: its
+  bottom starts at 45°, never flat, and it leaves a small ledge outside that wall. A scoop
+  and handle pockets on the same wall need a tall bin (6 units for a useful scoop).
 - 0.4 mm prints and seats, but its 0.5 mm wall is thin.
 
 ## MakerWorld notes
