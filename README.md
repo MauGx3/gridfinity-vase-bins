@@ -116,6 +116,48 @@ prints as one spiral and every slope is 45°.
 - The console also echoes `stack_pitch`, `lip_start` (where the step-in starts) and
   `lip_opening`. Very wide lines (around 2 mm) leave no seat and stop with a `GVB error:`.
 
+## Dividers (EXPERIMENTAL)
+
+> **Experimental and not print-tested.** Check the slicer preview before printing: each
+> divider should show as a fin going into the bin. If a fin is missing, see the slicer setting below.
+
+Vase mode can't print a separate inner wall: it prints one outline per layer. So each divider is
+the outer wall folded inward. The model has a thin slit (0.15 mm) cut in from the outside; the
+slicer's single wall runs in along one side of the slit and back out along the other, and the two
+passes make a double-wall fin. Fins come in from both opposite walls and stop a small gap apart
+in the middle, so the wall stays one loop.
+
+- `dividers_x = N` splits the X length into N + 1 equal compartments (fins run along Y).
+  `dividers_y` does the same for Y. **Use one axis at a time**: crossing fins would cut the wall
+  into separate pieces, so setting both is an error.
+- `divider_gap` is the opening between the two fin ends in the middle. Auto: 2 line widths,
+  at least 2 mm (2.1 mm with a 0.8 mm nozzle). Small parts can pass through it.
+- `divider_slit` is the slit width. Auto: 0.15 mm.
+- Fins are about 2 line widths thick (2.25 mm with a 0.8 nozzle) and stop 5 mm below the rim, so
+  a bin stacked on top still seats. With `stacking_lip` on they stop below the lip instead (the
+  same clearance handles, the label and the scoop keep), so the lip and the feet of the bin on
+  top stay clear.
+- The slit shows on the outside as a fine vertical line.
+- With `handles` on, fins must stay clear of the pockets; the script stops with an error if one
+  would run into a pocket.
+- With `label` on, fins must not cut through the label recess. If the label is on a wall the fins
+  come out of and a fin lands inside the recess's width, the script stops with an error: narrow
+  `label_width`, move the label to a wall parallel to the fins, or split the other axis.
+- With `wall_ribs` on, ribs that would land on a fin (within the rib's half width plus a line
+  width either side) are left out on the walls the fins come out of; `ribs` in the console
+  counts only the ribs made. `wall_beads` run round the whole bin, and the slits cut through
+  them. With `top_hoop` on, the fins stop under the hoop, so it drops in over them.
+- With `scoop` on a wall the fins come out of, the slits run through the scooped face, so those
+  fins start at the scooped wall and are shorter at the floor (the gap in the middle stays the
+  same). A scoop on a wall parallel to the fins must leave the outer fins clear, or it's an error.
+
+**Slicer setting to keep:** *Slice gap closing radius* (Bambu Studio / OrcaSlicer: Quality →
+Precision; PrusaSlicer: Print Settings → Advanced → Slicing) fills any crack narrower than twice
+its value. Its default is 0.049 mm in all three slicers, which leaves the 0.15 mm slit open.
+**Keep it below half the slit (0.075 mm)**, or the slits close and the fins vanish. The console
+echoes the limit as `slice_closing_radius_max`, along with `divider_positions`, `divider_depth`
+and `divider_top`.
+
 ## Magnet holes
 
 Set `magnet_holes = true` to add 4 magnet pockets to the bottom of each foot, for
@@ -274,6 +316,9 @@ shape it. All of these are off by default.
 | `top_hoop` | Leave room under the rim for the separately printed hoop |
 | `hoop_height`, `hoop_thickness`, `hoop_clearance` | Hoop size in mm (thickness 0 = auto) |
 | `part` | `bin` (vase mode) or `hoop` (print normally) |
+| `dividers_x`, `dividers_y` | EXPERIMENTAL: number of slit dividers across X or Y (one axis at a time; see Dividers) |
+| `divider_slit` | Slit width in mm. 0 = auto (0.15) |
+| `divider_gap` | Opening between the fin ends in mm. 0 = auto (2 line widths, at least 2) |
 
 Bad inputs stop the render with a `GVB error:` message. Risky ones print a `GVB warning:`.
 
@@ -285,8 +330,11 @@ Bad inputs stop the render with a `GVB error:` message. Risky ones print a `GVB 
   `stacking_lip` for a formed socket at exactly 7 mm per unit; its throat (the
   narrowest point) is 2.95 mm in from the outline on each side, and it isn't
   print-tested yet.
-- No dividers or overhanging label tabs (a tab can't print in vase mode). Carry handles
-  are finger pockets, not see-through holes.
+- No overhanging label tabs (a tab can't print in vase mode). Carry handles are finger
+  pockets, not see-through holes.
+- Dividers are experimental and not print-tested. They're fins with a gap in the middle, not
+  sealed walls; one axis at a time; they stop below the rim clearance (5 mm, or below the
+  stacking lip); and they rely on the slicer's slice gap closing radius staying below 0.075 mm.
 - The label recess is a shallow panel on the outside of one wall, on one wall only, and
   not on a wall that has a handle. It needs a bin at least 4 units tall for a 12 mm label.
 - Magnet holes are plain glue-in pockets: no screw holes, crush ribs or side-insert

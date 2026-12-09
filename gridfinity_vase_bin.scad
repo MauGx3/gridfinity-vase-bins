@@ -96,6 +96,20 @@ hoop_clearance = 0.2;
 // What to render: the bin (vase mode), or the hoop (print it normally, not in vase mode)
 part = "bin"; // [bin, hoop]
 
+/* [Dividers (EXPERIMENTAL)] */
+// EXPERIMENTAL, not print-tested: check the slicer preview before printing.
+// Each divider is a fin the wall folds into through a thin slit, so the bin
+// still prints as one spiral. Keep the slicer's "Slice gap closing radius" at
+// its default (0.049 mm) or lower, or the slits close and the fins vanish.
+// Dividers splitting the X length into equal compartments (fins run along Y)
+dividers_x = 0; // [0:1:10]
+// Dividers splitting the Y length (fins run along X). One axis at a time
+dividers_y = 0; // [0:1:10]
+// Slit width (mm). 0 = auto (0.15)
+divider_slit = 0;
+// Clear opening between the two fin ends in the middle (mm). 0 = auto (2 line widths, min 2)
+divider_gap = 0;
+
 /* [Hidden] */
 if (part == "hoop")
     gvb_hoop(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
@@ -105,7 +119,8 @@ if (part == "hoop")
              label, label_wall, label_height, label_depth, label_width,
              scoop, scoop_wall, scoop_depth,
              wall_ribs, rib_pitch, wall_beads, groove_depth,
-             top_hoop, hoop_height, hoop_thickness, hoop_clearance);
+             top_hoop, hoop_height, hoop_thickness, hoop_clearance,
+             dividers_x, dividers_y, divider_slit, divider_gap);
 else
     gvb_bin(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
             first_layer_height, foot_wall_lines, solid_feet, base_style,
@@ -114,7 +129,8 @@ else
             label, label_wall, label_height, label_depth, label_width,
             scoop, scoop_wall, scoop_depth,
             wall_ribs, rib_pitch, wall_beads, groove_depth,
-            top_hoop, hoop_height, hoop_thickness, hoop_clearance);
+            top_hoop, hoop_height, hoop_thickness, hoop_clearance,
+            dividers_x, dividers_y, divider_slit, divider_gap);
 
 // === functions ===
 
@@ -908,10 +924,19 @@ function gvb_rib_walls(grid_x, grid_y, handles, handle_ends, label, label_wall,
                      scoop ? [scoop_wall] : []))
     [for (s = gvb_label_walls()) if (len([for (p = pw) if (p == s) p]) == 0) s];
 
+// Rib centres on wall s. avoid = [fin axis, fin positions, clearance] from
+// gvb_divider_rib_avoid(): on a wall the divider fins come out of, ribs within
+// the clearance of a fin are left out (fins are symmetric, so the sign of the
+// wall's own coordinate doesn't matter).
+function gvb_rib_spots_on(grid_x, grid_y, s, pitch, d, avoid = ["", [], 0]) =
+    [for (y = gvb_rib_spots(gvb_label_wall_length(grid_x, grid_y, s), pitch, d))
+        if (avoid[0] == "" || gvb_label_axis(s) == avoid[0]
+            || len([for (p = avoid[1]) if (abs(y - p) < avoid[2] - GVB_EPS) p]) == 0) y];
+
 function gvb_rib_count(grid_x, grid_y, handles, handle_ends, label, label_wall, pitch, d,
-                       scoop = false, scoop_wall = "front") =
+                       scoop = false, scoop_wall = "front", avoid = ["", [], 0]) =
     let (walls = gvb_rib_walls(grid_x, grid_y, handles, handle_ends, label, label_wall, scoop, scoop_wall))
-    len([for (s = walls, y = gvb_rib_spots(gvb_label_wall_length(grid_x, grid_y, s), pitch, d)) y]);
+    len([for (s = walls, y = gvb_rib_spots_on(grid_x, grid_y, s, pitch, d, avoid)) y]);
 
 function gvb_strength_min_units(ribs, beads, d, hoop, hoop_height, w, first, layer, z_floor,
                                 u = 2, lip = false) =
@@ -989,12 +1014,12 @@ module _gvb_rib_cutter(half, yc, zs, zt, d) {
 }
 
 module gvb_rib_cutters(grid_x, grid_y, handles, handle_ends, label, label_wall, pitch, d, zs, zt,
-                       scoop = false, scoop_wall = "front") {
+                       scoop = false, scoop_wall = "front", avoid = ["", [], 0]) {
     size = gvb_outline_size(grid_x, grid_y);
     for (s = gvb_rib_walls(grid_x, grid_y, handles, handle_ends, label, label_wall, scoop, scoop_wall)) {
         half = (gvb_label_axis(s) == "x" ? size[0] : size[1]) / 2;
         rotate([0, 0, _gvb_label_angle(s)])
-            for (y = gvb_rib_spots(gvb_label_wall_length(grid_x, grid_y, s), pitch, d))
+            for (y = gvb_rib_spots_on(grid_x, grid_y, s, pitch, d, avoid))
                 _gvb_rib_cutter(half, y, zs, zt, d);
     }
 }
@@ -1062,6 +1087,215 @@ module _gvb_hoop_ring(outline, w, t, c, h) {
     }
 }
 
+// === dividers (EXPERIMENTAL) ===
+// Vase mode can't print a free-standing inner wall (it adds an island). Instead
+// a thin slit is cut from the outside face inward: the slicer's one perimeter
+// runs in along one side of the slit and back out along the other, so the two
+// passes make a double-wall fin (2w + slit thick) inside the bin. Fins come in
+// from both opposite walls and stop divider_gap apart in the middle, so the
+// outline stays one loop. Slicers fill cracks narrower than 2x their "slice gap
+// closing radius" (default 0.049 mm in Bambu Studio, OrcaSlicer, PrusaSlicer),
+// so the slit must be wider than 0.098 mm, but much narrower than w so the
+// passes fuse. Fins stop the rim clearance below the rim (GVB_HANDLE_RIM, or
+// gvb_rim_clear() with the stacking lip, as handles / label / scoop), clear of a
+// stacked bin's feet and of the lip. On a scooped wall the fins start at the
+// scooped face; they must stay clear of handle pockets and the label recess.
+// Only z_floor / z_top / rim and the pocket / recess / scoop sizes are read.
+
+GVB_DIVIDER_SLIT = 0.15;            // auto slit: 1.5x the default closing width (2 x 0.049)
+GVB_SLICE_CLOSING_RADIUS = 0.049;   // slicer default (Bambu Studio, OrcaSlicer, PrusaSlicer)
+GVB_DIVIDER_MIN_CELL = 6;           // narrowest clear compartment
+
+function gvb_divider_slit(divider_slit) = divider_slit > 0 ? divider_slit : GVB_DIVIDER_SLIT;
+
+function gvb_divider_gap(divider_gap, w) = divider_gap > 0 ? divider_gap : _gvb_r2(max(2, 2 * w));
+
+// The axis that gets split ("x": fins run along Y, cut in from the +-Y walls), or "".
+function gvb_divider_axis(dividers_x, dividers_y) =
+    dividers_x > 0 ? "x" : dividers_y > 0 ? "y" : "";
+
+// [length split by the dividers, length the fins run along].
+function _gvb_divider_lengths(grid_x, grid_y, axis) =
+    let (size = gvb_outline_size(grid_x, grid_y))
+    axis == "x" ? [size[0], size[1]] : [size[1], size[0]];
+
+// Fin centres along the split axis: equal steps across the inside (length - 2w).
+function gvb_divider_positions(n, length, w) =
+    n < 1 ? [] : let (lin = length - 2 * w) [for (i = [1 : n]) -lin / 2 + i * lin / (n + 1)];
+
+// Slit depth from the outer face. The printed fin ends w past the slit tip,
+// so the two fin ends are exactly `gap` apart.
+function gvb_divider_depth(run_length, w, gap) = (run_length - gap - 2 * w) / 2;
+
+// Clear width of the narrowest compartment (between two fins, or fin and wall).
+function gvb_divider_cell(n, length, w, slit) = (length - 2 * w) / (n + 1) - 2 * w - slit;
+
+function gvb_divider_max(length, w, slit) =
+    max(0, floor((length - 2 * w) / (GVB_DIVIDER_MIN_CELL + 2 * w + slit) + GVB_EPS) - 1);
+
+// Fin top: rim below z_top (GVB_HANDLE_RIM, or gvb_rim_clear() with the
+// stacking lip, as handles / label / scoop), snapped down to a layer boundary.
+// With the top hoop, fins also stop under the hoop (at gvb_strength_top(), the
+// hoop's bottom), so the hoop drops in over them and can rest on them.
+function gvb_divider_top(z_top, first, layer, rim = GVB_HANDLE_RIM, hoop = false, hoop_height = 6) =
+    let (z = gvb_strength_top(z_top, rim, hoop, hoop_height))
+    first + floor((z - first) / layer + GVB_EPS) * layer;
+
+// [fin axis, fin positions, clearance] for gvb_rib_spots_on(): a rib keeps its
+// half width (d) plus the fin and one line width of flat wall clear of each fin.
+function gvb_divider_rib_avoid(dividers_x, dividers_y, divider_slit, grid_x, grid_y, w, d) =
+    let (axis = gvb_divider_axis(dividers_x, dividers_y))
+    axis == "" ? ["", [], 0]
+    : [axis,
+       gvb_divider_positions(axis == "x" ? dividers_x : dividers_y,
+                             _gvb_divider_lengths(grid_x, grid_y, axis)[0], w),
+       d + gvb_divider_slit(divider_slit) / 2 + 2 * w];
+
+// True when a fin runs into something `depth` deep and `width` wide set into a wall
+// (a handle pocket, the label recess, the scoop). same_axis: it is on a wall
+// parallel to the fins, so the outer fins keep w clear of its inner face; else
+// it is on a wall the fins come out of, so the fins keep w clear of its width.
+function _gvb_divider_wall_clash(pos, len_, half_fin, w, same_axis, depth, width) =
+    same_axis
+        ? max([for (p = pos) abs(p)]) + half_fin > len_[0] / 2 - depth - 2 * w + GVB_EPS
+        : min([for (p = pos) abs(p)]) - half_fin < width / 2 + w - GVB_EPS;
+
+// True when a fin would run into a handle pocket (or its wall).
+function gvb_divider_handle_clash(grid_x, grid_y, axis, n, w, slit, handle_ends, z_floor, z_top,
+                                  rim = GVB_HANDLE_RIM) =
+    let (prof = gvb_handle_profile(z_floor, z_top, rim),
+         h_axis = gvb_handle_axis(grid_x, grid_y, handle_ends),
+         len_ = _gvb_divider_lengths(grid_x, grid_y, axis))
+    len(prof) != 2 || n < 1 ? false
+    : _gvb_divider_wall_clash(gvb_divider_positions(n, len_[0], w), len_, slit / 2 + w, w,
+                              h_axis == axis, prof[1], gvb_handle_width(grid_x, grid_y, h_axis));
+
+// True when a fin would cut through the label recess (fins on the label's wall
+// inside its width; they always overlap it in height), or, with the label on a
+// wall parallel to the fins, would run into the recess's inner wall.
+function gvb_divider_label_clash(grid_x, grid_y, axis, n, w, slit, label_wall, label_depth, label_width) =
+    let (len_ = _gvb_divider_lengths(grid_x, grid_y, axis))
+    n < 1 ? false
+    : _gvb_divider_wall_clash(gvb_divider_positions(n, len_[0], w), len_, slit / 2 + w, w,
+                              gvb_label_axis(label_wall) == axis, gvb_label_depth(w, label_depth),
+                              gvb_label_width(grid_x, grid_y, label_wall, label_width));
+
+// Scoop d mm deep (0 = none) on a wall parallel to the fins: true when the outer
+// fins would run into the scooped wall. (On a wall the fins come out of, the
+// slits run through the scooped face; see gvb_divider_scoop_short.)
+function gvb_divider_scoop_clash(grid_x, grid_y, axis, n, w, slit, scoop_wall, d) =
+    let (len_ = _gvb_divider_lengths(grid_x, grid_y, axis))
+    n < 1 || d <= 0 || gvb_scoop_axis(scoop_wall) != axis ? false
+    : _gvb_divider_wall_clash(gvb_divider_positions(n, len_[0], w), len_, slit / 2 + w, w, true, d, 0);
+
+// Scoop d mm deep on a wall the fins come out of: the slits are cut from outside
+// the full outline, so on that wall they start at the scooped (inset) face and
+// the fins there are d shorter at the floor. True when that leaves under w of slit.
+function gvb_divider_scoop_short(grid_x, grid_y, axis, w, gap, scoop_wall, d) =
+    let (len_ = _gvb_divider_lengths(grid_x, grid_y, axis))
+    d > 0 && gvb_scoop_axis(scoop_wall) != axis && gvb_divider_depth(len_[1], w, gap) - d < w - GVB_EPS;
+
+function _gvb_divider_axis_name(axis) = axis == "x" ? "dividers_x" : "dividers_y";
+
+// rim: as gvb_divider_top(). label_*: the label recess, if label. d_scoop: the
+// scoop depth in use (0 = no scoop), on scoop_wall.
+function gvb_divider_errors(dividers_x, dividers_y, divider_slit, divider_gap, w,
+                            grid_x, grid_y, handles, handle_ends, z_floor, z_top,
+                            rim = GVB_HANDLE_RIM,
+                            label = false, label_wall = "front", label_depth = 0, label_width = 0,
+                            scoop_wall = "front", d_scoop = 0,
+                            groove = 0, hoop = false, hoop_height = 6) =
+    let (axis = gvb_divider_axis(dividers_x, dividers_y),
+         n = axis == "x" ? dividers_x : dividers_y,
+         slit = gvb_divider_slit(divider_slit),
+         gap = gvb_divider_gap(divider_gap, w),
+         ok_n = _gvb_int_in(dividers_x, 0, 1e9) && _gvb_int_in(dividers_y, 0, 1e9),
+         ok = axis != "" && ok_n && is_num(divider_slit) && is_num(divider_gap),
+         len_ = axis == "" ? [0, 0] : _gvb_divider_lengths(grid_x, grid_y, axis),
+         label_ok = label && len([for (s = gvb_label_walls()) if (s == label_wall) s]) > 0
+                    && is_num(label_depth) && label_depth >= 0 && is_num(label_width) && label_width >= 0,
+         name = _gvb_divider_axis_name(axis))
+    [
+        if (!_gvb_int_in(dividers_x, 0, 1e9))
+            str("GVB error: dividers_x must be a whole number, 0 or more (got ", dividers_x, ")"),
+        if (!_gvb_int_in(dividers_y, 0, 1e9))
+            str("GVB error: dividers_y must be a whole number, 0 or more (got ", dividers_y, ")"),
+        if (ok_n && dividers_x > 0 && dividers_y > 0)
+            "GVB error: set dividers_x or dividers_y, not both: crossing slits would split the wall into separate outlines",
+        if (axis != "" && !(is_num(divider_slit) && divider_slit >= 0))
+            str("GVB error: divider_slit must be 0 (auto) or a positive width in mm (got ", divider_slit, ")"),
+        if (axis != "" && !(is_num(divider_gap) && divider_gap >= 0))
+            str("GVB error: divider_gap must be 0 (auto) or a positive width in mm (got ", divider_gap, ")"),
+        if (axis != "" && is_num(divider_slit) && slit >= w / 2 - GVB_EPS)
+            str("GVB error: divider_slit ", slit, " mm must be under half the line width (", w / 2,
+                " mm), or the two passes of each fin can't fuse"),
+        if (axis != "" && is_num(divider_gap) && gap < w / 2 - GVB_EPS)
+            str("GVB error: divider_gap ", gap, " mm must be at least half the line width (", w / 2,
+                " mm), or the slicer may split the outline where the fins meet"),
+        if (axis != "" && ok_n && is_num(divider_slit) && n > gvb_divider_max(len_[0], w, slit))
+            str("GVB error: too many dividers: ", name, " = ", n,
+                " leaves compartments under ", GVB_DIVIDER_MIN_CELL, " mm; use at most ",
+                gvb_divider_max(len_[0], w, slit), " for this size"),
+        if (axis != "" && ok_n && is_num(divider_gap) && gvb_divider_depth(len_[1], w, gap) < w)
+            str("GVB error: divider_gap ", gap, " mm leaves no room for the fins on this size"),
+        if (ok && handles
+            && gvb_divider_handle_clash(grid_x, grid_y, axis, n, w, slit, handle_ends, z_floor, z_top, rim))
+            str("GVB error: a divider runs into a handle pocket; change ", name,
+                " or handle_ends, or turn handles off"),
+        if (ok && label_ok
+            && gvb_divider_label_clash(grid_x, grid_y, axis, n, w, slit, label_wall, label_depth, label_width))
+            gvb_label_axis(label_wall) == axis
+                ? str("GVB error: a divider runs into the label recess on the ", label_wall,
+                      " wall; use a shallower label_depth or fewer ", name)
+                : str("GVB error: a divider would cut through the label recess on the ", label_wall,
+                      " wall (fins come out of that wall); narrow label_width to keep the fins ",
+                      w, " mm clear of it, move the label (label_wall) to a wall parallel to the fins, or use ",
+                      axis == "x" ? "dividers_y" : "dividers_x", " instead"),
+        if (ok && d_scoop > 0 && gvb_divider_scoop_clash(grid_x, grid_y, axis, n, w, slit, scoop_wall, d_scoop))
+            str("GVB error: a divider runs into the scoop on the ", scoop_wall, " wall (", d_scoop,
+                " mm deep); use a smaller scoop_depth or fewer ", name, ", or move the scoop"),
+        if (ok && d_scoop > 0 && gvb_divider_scoop_short(grid_x, grid_y, axis, w, gap, scoop_wall, d_scoop))
+            str("GVB error: the scoop on the ", scoop_wall, " wall (", d_scoop,
+                " mm deep) leaves the dividers' slits too short there; use a smaller scoop_depth or a smaller divider_gap"),
+        if (ok && is_num(groove) && groove > 0 && n >= 1
+            && _gvb_divider_wall_clash(gvb_divider_positions(n, len_[0], w), len_, slit / 2 + w, w, true, groove, 0))
+            str("GVB error: the outer dividers run into the ", groove,
+                " mm wall ribs / beads on the walls parallel to them; use a smaller groove_depth or fewer ", name),
+        if (ok && hoop && is_num(hoop_height)
+            && gvb_strength_top(z_top, rim, true, hoop_height) < z_floor + GVB_HANDLE_FLOOR + w)
+            str("GVB error: with the top hoop the dividers have no height left; use more height_units or a lower hoop_height"),
+    ];
+
+function gvb_divider_warnings(dividers_x, dividers_y, divider_slit, w) =
+    let (slit = gvb_divider_slit(divider_slit))
+    gvb_divider_axis(dividers_x, dividers_y) == "" || !is_num(divider_slit) ? [] : [
+        if (slit <= 2 * GVB_SLICE_CLOSING_RADIUS + GVB_EPS)
+            str("GVB warning: divider_slit ", slit, " mm is not wider than 2x the slicer's default slice gap closing radius (",
+                GVB_SLICE_CLOSING_RADIUS, " mm); set that radius below ", slit / 2, " mm or the fins vanish"),
+        if (slit > w / 3 + GVB_EPS)
+            str("GVB warning: divider_slit ", slit, " mm is over a third of the line width; the fin's two passes may not fuse"),
+    ];
+
+// Slit cutters, one from each end of every fin. grow > 0 widens them in XY only
+// (used by gvb_as_printed to keep the fin's printed material).
+module gvb_divider_cutters(grid_x, grid_y, dividers_x, dividers_y, slit, gap, w,
+                           z_floor, z_fin_top, grow = 0) {
+    axis = gvb_divider_axis(dividers_x, dividers_y);
+    if (axis != "") {
+        n = axis == "x" ? dividers_x : dividers_y;
+        len_ = _gvb_divider_lengths(grid_x, grid_y, axis);
+        d = gvb_divider_depth(len_[1], w, gap);
+        inner = len_[1] / 2 - d - grow;    // slit tip, from the centre
+        outer = len_[1] / 2 + 1;           // past the outer face
+        // Build for axis "x" (fins along Y), then swap X and Y for axis "y".
+        multmatrix(axis == "x" ? [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]]
+                               : [[0, 1, 0, 0], [1, 0, 0, 0], [0, 0, 1, 0]])
+            for (p = gvb_divider_positions(n, len_[0], w), m = [-1, 1])
+                translate([p - slit / 2 - grow, m > 0 ? inner : -outer, z_floor])
+                    cube([slit + 2 * grow, outer - inner, z_fin_top - z_floor]);
+    }
+}
+
 // === bin ===
 
 function _gvb_join(list, sep = "\n", i = 0) =
@@ -1093,13 +1327,26 @@ module gvb_bin(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
                label_width = 0,
                scoop = false, scoop_wall = "front", scoop_depth = 0,
                wall_ribs = false, rib_pitch = 10, wall_beads = 0, groove_depth = 2,
-               top_hoop = false, hoop_height = 6, hoop_thickness = 0, hoop_clearance = 0.2) {
+               top_hoop = false, hoop_height = 6, hoop_thickness = 0, hoop_clearance = 0.2,
+               dividers_x = 0, dividers_y = 0, divider_slit = 0, divider_gap = 0) {
     w = gvb_line_width(nozzle, line_width);
     layer = gvb_layer_height(nozzle, layer_height);
     first = gvb_first_layer(layer, first_layer_height);
     z_floor_ = gvb_base_z_floor(base_style, first, layer);
+    z_top_ = gvb_z_top(height_units, w, first, layer, stacking_lip);
+    rim_ = gvb_rim_clear(height_units, w, first, layer, stacking_lip);
     magnets = magnet_holes && base_style != "stub";
     hollow = !solid_feet && _gvb_cavity_fits(w, foot_wall_lines);
+    scoop_errs = gvb_scoop_errors(scoop, scoop_wall, scoop_depth, grid_x, grid_y, height_units,
+                                  handles, handle_ends, w, first, layer, z_floor_, stacking_lip,
+                                  label, label_wall, label_height, label_depth);
+    // scoop depth for the divider checks, only once the scoop inputs are known good
+    d_scoop_ = scoop && len(scoop_errs) == 0
+        ? gvb_scoop_depth(grid_x, grid_y, scoop_wall, scoop_depth, z_floor_, z_top_,
+                          gvb_scoop_handle_clash(grid_x, grid_y, scoop_wall, handles, handle_ends),
+                          rim_, gvb_scoop_label_above(scoop_wall, label, label_wall, label_height,
+                                                      label_depth, w))
+        : 0;
     errs = concat(gvb_errors(grid_x, grid_y, height_units, nozzle, w,
                              gvb_base_size_ok(base_style, grid_x, grid_y)),
                   gvb_handle_errors(handles, handle_ends, height_units, w, first, layer, z_floor_,
@@ -1110,16 +1357,21 @@ module gvb_bin(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
                   gvb_label_errors(label, label_wall, label_height, label_depth, label_width,
                                    handles, handle_ends, grid_x, grid_y, height_units,
                                    w, first, layer, z_floor_, stacking_lip),
-                  gvb_scoop_errors(scoop, scoop_wall, scoop_depth, grid_x, grid_y, height_units,
-                                   handles, handle_ends, w, first, layer, z_floor_, stacking_lip,
-                                   label, label_wall, label_height, label_depth),
+                  scoop_errs,
                   gvb_strength_errors(wall_ribs, rib_pitch, wall_beads, groove_depth, top_hoop,
                                       hoop_height, hoop_thickness, hoop_clearance, handles, label,
                                       label_depth, height_units, w, first, layer, z_floor_,
-                                      stacking_lip));
+                                      stacking_lip),
+                  gvb_divider_errors(dividers_x, dividers_y, divider_slit, divider_gap, w,
+                                     grid_x, grid_y, handles, handle_ends, z_floor_, z_top_, rim_,
+                                     label, label_wall, label_depth, label_width,
+                                     scoop_wall, d_scoop_,
+                                     wall_ribs || wall_beads != 0 ? groove_depth : 0,
+                                     top_hoop, hoop_height));
     assert(len(errs) == 0, _gvb_join(errs));
     for (msg = concat(gvb_warnings(nozzle, w, layer), gvb_label_warnings(label, label_depth, w),
-                      gvb_strength_warnings(wall_ribs, wall_beads, groove_depth, top_hoop, w)))
+                      gvb_strength_warnings(wall_ribs, wall_beads, groove_depth, top_hoop, w),
+                      gvb_divider_warnings(dividers_x, dividers_y, divider_slit, w)))
         echo(msg);
     z_floor = gvb_base_z_floor(base_style, first, layer);
     z_top = gvb_z_top(height_units, w, first, layer, stacking_lip);
@@ -1162,11 +1414,12 @@ module gvb_bin(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
     zs = gvb_strength_bottom(z_floor);
     zt = gvb_strength_top(z_top, rim, top_hoop, hoop_height);
     d = groove_depth;
+    rib_avoid = gvb_divider_rib_avoid(dividers_x, dividers_y, divider_slit, grid_x, grid_y, w, d);
     hoop_errs = gvb_hoop_scoop_errors(top_hoop, d_scoop, z_floor, zt);
     assert(len(hoop_errs) == 0, _gvb_join(hoop_errs));
     if (wall_ribs) {
         echo(str("GVB_SETTING ribs=", gvb_rib_count(grid_x, grid_y, handles, handle_ends, label,
-                                                   label_wall, rib_pitch, d, scoop, scoop_wall)));
+                                                   label_wall, rib_pitch, d, scoop, scoop_wall, rib_avoid)));
         echo(str("GVB_SETTING rib_span=", _gvb_r2(zs), "-", _gvb_r2(zt)));
     }
     if (wall_beads > 0) echo(str("GVB_SETTING bead_tops=",
@@ -1176,6 +1429,11 @@ module gvb_bin(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
         echo(str("GVB_SETTING hoop_bottom=", _gvb_r2(zt)));
         echo(str("GVB_SETTING hoop_thickness=", gvb_hoop_thickness(w, hoop_thickness)));
     }
+    dividers = gvb_divider_axis(dividers_x, dividers_y) != "";
+    slit = gvb_divider_slit(divider_slit);
+    gap = gvb_divider_gap(divider_gap, w);
+    z_fin_top = gvb_divider_top(z_top, first, layer, rim, top_hoop, hoop_height);
+    if (dividers) _gvb_echo_dividers(grid_x, grid_y, dividers_x, dividers_y, slit, gap, w, z_fin_top);
     gvb_base(base_style, grid_x, grid_y, w, foot_wall_lines, first, layer, solid_feet,
              magnets, magnet_diameter, magnet_depth);
     difference() {
@@ -1192,11 +1450,31 @@ module gvb_bin(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
             gvb_wall(grid_x, grid_y, height_units, w, first, layer, z_floor, z_top, stacking_lip,
                      scoop_wall, d_scoop);
         if (wall_ribs) gvb_rib_cutters(grid_x, grid_y, handles, handle_ends, label, label_wall,
-                                       rib_pitch, d, zs, zt, scoop, scoop_wall);
+                                       rib_pitch, d, zs, zt, scoop, scoop_wall, rib_avoid);
         if (handles) gvb_handle_cutters(grid_x, grid_y, handle_ends, z_floor, z_top, rim);
         if (label) gvb_label_cutter(grid_x, grid_y, label_wall, label_height, label_depth,
                                     label_width, w, z_top, rim);
+        if (dividers) gvb_divider_cutters(grid_x, grid_y, dividers_x, dividers_y, slit, gap, w,
+                                          z_floor, z_fin_top);
     }
+}
+
+module _gvb_echo_dividers(grid_x, grid_y, dividers_x, dividers_y, slit, gap, w, z_fin_top) {
+    axis = gvb_divider_axis(dividers_x, dividers_y);
+    n = axis == "x" ? dividers_x : dividers_y;
+    len_ = _gvb_divider_lengths(grid_x, grid_y, axis);
+    echo(str("GVB warning: dividers are EXPERIMENTAL and not print-tested; check the slicer preview shows the fins"));
+    echo(str("GVB_SETTING divider_axis=", axis));
+    echo(str("GVB_SETTING divider_count=", n));
+    echo(str("GVB_SETTING divider_slit=", slit));
+    echo(str("GVB_SETTING divider_gap=", gap));
+    echo(str("GVB_SETTING divider_depth=", _gvb_r2(gvb_divider_depth(len_[1], w, gap))));
+    echo(str("GVB_SETTING divider_positions=", [for (p = gvb_divider_positions(n, len_[0], w)) _gvb_r2(p)]));
+    echo(str("GVB_SETTING divider_top=", z_fin_top));
+    echo(str("GVB_SETTING slice_closing_radius_max=", slit / 2));
+    echo(str("Slicer setup (dividers): keep Slice gap closing radius (Bambu Studio / OrcaSlicer: Quality -> Precision; ",
+             "PrusaSlicer: Print Settings -> Advanced -> Slicing) at the default ", GVB_SLICE_CLOSING_RADIUS,
+             " mm; it must stay below ", slit / 2, " mm or the slits close and the fins vanish"));
 }
 
 // === test helpers ===
@@ -1217,7 +1495,8 @@ module gvb_as_printed(grid_x, grid_y, height_units, nozzle, line_width, layer_he
                       label_width = 0,
                       scoop = false, scoop_wall = "front", scoop_depth = 0,
                       wall_ribs = false, rib_pitch = 10, wall_beads = 0, groove_depth = 2,
-                      top_hoop = false, hoop_height = 6, hoop_thickness = 0, hoop_clearance = 0.2) {
+                      top_hoop = false, hoop_height = 6, hoop_thickness = 0, hoop_clearance = 0.2,
+                      dividers_x = 0, dividers_y = 0, divider_slit = 0, divider_gap = 0) {
     w = gvb_line_width(nozzle, line_width);
     layer = gvb_layer_height(nozzle, layer_height);
     first = gvb_first_layer(layer, first_layer_height);
@@ -1240,7 +1519,8 @@ module gvb_as_printed(grid_x, grid_y, height_units, nozzle, line_width, layer_he
                 label, label_wall, label_height, label_depth, label_width,
                 scoop, scoop_wall, scoop_depth,
                 wall_ribs, rib_pitch, wall_beads, groove_depth,
-                top_hoop, hoop_height, hoop_thickness, hoop_clearance);
+                top_hoop, hoop_height, hoop_thickness, hoop_clearance,
+                dividers_x, dividers_y, divider_slit, divider_gap);
         difference() {
             if (wall_beads > 0 && d_scoop > 0)
                 intersection() {
@@ -1272,13 +1552,18 @@ module gvb_as_printed(grid_x, grid_y, height_units, nozzle, line_width, layer_he
                 for (s = gvb_rib_walls(grid_x, grid_y, handles, handle_ends, label, label_wall,
                                        scoop, scoop_wall))
                     rotate([0, 0, _gvb_label_angle(s)])
-                        for (y = gvb_rib_spots(gvb_label_wall_length(grid_x, grid_y, s), rib_pitch,
-                                               groove_depth))
+                        for (y = gvb_rib_spots_on(grid_x, grid_y, s, rib_pitch, groove_depth,
+                                                  gvb_divider_rib_avoid(dividers_x, dividers_y, divider_slit,
+                                                                        grid_x, grid_y, w, groove_depth)))
                             minkowski() {
                                 _gvb_rib_cutter((gvb_label_axis(s) == "x" ? outline[0] : outline[1]) / 2,
                                                 y, zs, zt, groove_depth);
                                 cube([2 * w, 2 * w, GVB_SLICE], center = true);
                             }
+            // keep each fin's printed material: the slit grown by w (in XY only)
+            gvb_divider_cutters(grid_x, grid_y, dividers_x, dividers_y, gvb_divider_slit(divider_slit),
+                                gvb_divider_gap(divider_gap, w), w, z_floor,
+                                gvb_divider_top(z_top, first, layer, rim, top_hoop, hoop_height), grow = w);
         }
     }
 }
@@ -1298,6 +1583,7 @@ module gvb_hoop(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
                 scoop = false, scoop_wall = "front", scoop_depth = 0,
                 wall_ribs = false, rib_pitch = 10, wall_beads = 0, groove_depth = 2,
                 top_hoop = true, hoop_height = 6, hoop_thickness = 0, hoop_clearance = 0.2,
+                dividers_x = 0, dividers_y = 0, divider_slit = 0, divider_gap = 0,
                 in_place = false) {
     w = gvb_line_width(nozzle, line_width);
     layer = gvb_layer_height(nozzle, layer_height);
