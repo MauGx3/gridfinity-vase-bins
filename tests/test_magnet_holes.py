@@ -167,3 +167,12 @@ def test_with_handles(tmp_path):
     out, _ = render(tmp_path, 1, 1, u=5, handles=True)
     assert trimesh.load(out).is_watertight
     assert len(_holes(section_polygons(out, 0.5)[0])) == 4
+
+
+def test_with_stacking_lip(tmp_path):
+    out, s = render(tmp_path, 1, 1, stacking_lip=True)
+    assert s["magnet_holes"] == "4" and "lip_start" in s
+    z_floor, z_top = float(s["z_floor"]), float(s["z_top"])
+    for z in [z_floor + 0.1, (z_floor + z_top) / 2, z_top - 0.1]:
+        assert len(section_polygons(out, z)) == 1     # one outline: the spiral still works
+    assert len(_holes(section_polygons(out, float(s["first_layer_height"]) / 2)[0])) == 4

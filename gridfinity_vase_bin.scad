@@ -42,6 +42,38 @@ handles = false;
 // Which walls: short = across the longer axis (X walls on square bins)
 handle_ends = "short"; // [short, long]
 
+/* [Magnets] */
+// Magnet holes in the bottom of each foot, 4 per cell (for 6x2 mm magnets)
+magnet_holes = false;
+// Hole diameter (mm). 6.5 = loose fit for glue; try about 6.1-6.2 for a press fit
+magnet_diameter = 6.5;
+// Hole depth (mm). 2.4 = a 2 mm magnet plus 0.4 mm clearance
+magnet_depth = 2.4;
+
+/* [Stacking lip] */
+// Formed socket at the top: the bin above drops its feet in and stays put. Its throat (narrowest point) is 2.95 mm in from the outline per side
+stacking_lip = false;
+
+/* [Label] */
+// Shallow recess on the outside of one wall, for a stick-on label (needs height_units 4+)
+label = false;
+// Which wall: front = -Y, back = +Y, left = -X, right = +X
+label_wall = "front"; // [front, back, left, right]
+// Label height (mm): 12 fits 12 mm label tape (P-touch, Dymo)
+label_height = 12; // [6:1:24]
+// Recess depth (mm). 0 = auto (1.2 mm, at least one line width)
+label_depth = 0;
+// Recess width (mm). 0 = auto (wall length minus 16 mm, max 80 mm)
+label_width = 0;
+
+/* [Scoop] */
+// Curve the inside of one wall up from the floor, to scoop out small parts
+scoop = false;
+// Which wall: front = -Y, back = +Y, left = -X, right = +X
+scoop_wall = "front"; // [front, back, left, right]
+// How far in the wall starts at the floor (mm). 0 = auto (up to 7.5, less on short bins)
+scoop_depth = 0; // [0:0.5:15]
+
 /* [Dividers (EXPERIMENTAL)] */
 // EXPERIMENTAL, not print-tested: check the slicer preview before printing.
 // Each divider is a fin the wall folds into through a thin slit, so the bin
@@ -56,19 +88,14 @@ divider_slit = 0;
 // Clear opening between the two fin ends in the middle (mm). 0 = auto (2 line widths, min 2)
 divider_gap = 0;
 
-/* [Magnets] */
-// Magnet holes in the bottom of each foot, 4 per cell (for 6x2 mm magnets)
-magnet_holes = false;
-// Hole diameter (mm). 6.5 = loose fit for glue; try about 6.1-6.2 for a press fit
-magnet_diameter = 6.5;
-// Hole depth (mm). 2.4 = a 2 mm magnet plus 0.4 mm clearance
-magnet_depth = 2.4;
-
 /* [Hidden] */
 gvb_bin(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
         first_layer_height, foot_wall_lines, solid_feet, base_style,
-        handles, handle_ends, dividers_x, dividers_y, divider_slit, divider_gap,
-        magnet_holes, magnet_diameter, magnet_depth);
+        handles, handle_ends, magnet_holes, magnet_diameter, magnet_depth,
+        stacking_lip,
+        label, label_wall, label_height, label_depth, label_width,
+        scoop, scoop_wall, scoop_depth,
+        dividers_x, dividers_y, divider_slit, divider_gap);
 
 // === functions ===
 
@@ -104,13 +131,19 @@ function gvb_snap_up(z, first, layer) =
 function gvb_snap_nearest(z, first, layer) =
     z <= first ? first : first + round((z - first) / layer) * layer;
 
+function gvb_snap_down(z, first, layer) =
+    z <= first ? first : first + floor((z - first) / layer + GVB_EPS) * layer;
+
 function gvb_z_join(first, layer) = gvb_snap_up(gvb_foot_height(), first, layer);
 
 function gvb_z_floor_printed(first, layer) = gvb_snap_up(gvb_base_height(), first, layer);
 
 // Rim height that seats a bin above at 7 mm per unit (see spec, Stacking).
-function gvb_z_top(height_units, w, first, layer) =
-    gvb_snap_nearest(gvb_height_unit() * height_units + gvb_foot_height() - w, first, layer);
+// With the stacking lip the seat is the lip's 45 degree face, fixed at exactly
+// 7 mm per unit; the rim is snapped down so it never pokes above that face.
+function gvb_z_top(height_units, w, first, layer, lip = false) =
+    lip ? gvb_snap_down(gvb_lip_z_seat(height_units) + gvb_foot_height() - w, first, layer)
+    : gvb_snap_nearest(gvb_height_unit() * height_units + gvb_foot_height() - w, first, layer);
 
 function gvb_bottom_layers(z_floor, first, layer) = 1 + round((z_floor - first) / layer);
 
@@ -179,8 +212,10 @@ module _gvb_cell_slab(z, inset, at_bottom = false) {
 }
 
 // Foot profile, bottom up: (z, inset) = (0, 2.95) (0.8, 2.15) (2.6, 2.15) (4.75, 0).
+function gvb_foot_profile() = [[0, 2.95], [0.8, 2.15], [2.6, 2.15], [gvb_foot_height(), 0]];
+
 module _gvb_foot_outer(z_join) {
-    p = [[0, 2.95], [0.8, 2.15], [2.6, 2.15], [gvb_foot_height(), 0]];
+    p = gvb_foot_profile();
     for (i = [0 : len(p) - 2])
         hull() {
             _gvb_cell_slab(p[i][0], p[i][1], at_bottom = true);
@@ -343,12 +378,13 @@ GVB_HANDLE_CORNER = 8;      // keep clear of the rounded corners
 
 function _gvb_r2(x) = round(x * 100) / 100;
 
-function _gvb_handle_space(z_floor, z_top) =
-    (z_top - GVB_HANDLE_RIM) - (z_floor + GVB_HANDLE_FLOOR);
+function _gvb_handle_space(z_floor, z_top, rim = GVB_HANDLE_RIM) =
+    (z_top - rim) - (z_floor + GVB_HANDLE_FLOOR);
 
-// [H, D] for the pocket, or [] when the bin is too short.
-function gvb_handle_profile(z_floor, z_top) =
-    let (a = _gvb_handle_space(z_floor, z_top))
+// [H, D] for the pocket, or [] when the bin is too short. rim: clearance kept
+// below z_top (GVB_HANDLE_RIM, or gvb_rim_clear() with the stacking lip).
+function gvb_handle_profile(z_floor, z_top, rim = GVB_HANDLE_RIM) =
+    let (a = _gvb_handle_space(z_floor, z_top, rim))
     a >= GVB_HANDLE_H - GVB_EPS ? [GVB_HANDLE_H, GVB_HANDLE_D]
     : a >= GVB_HANDLE_MIN_H - GVB_EPS ? [_gvb_r2(a), _gvb_r2((a - GVB_HANDLE_BACK) / 2)]
     : [];
@@ -364,27 +400,38 @@ function gvb_handle_width(grid_x, grid_y, axis) =
          wall = axis == "x" ? size[1] : size[0])
     min(GVB_HANDLE_MAX_W, wall - 2 * GVB_HANDLE_CORNER);
 
-function gvb_handle_min_units(w, first, layer, z_floor, u = 2) =
+function gvb_handle_min_units(w, first, layer, z_floor, u = 2, lip = false) =
     u > 200 ? u
-    : len(gvb_handle_profile(z_floor, gvb_z_top(u, w, first, layer))) > 0 ? u
-    : gvb_handle_min_units(w, first, layer, z_floor, u + 1);
+    : len(gvb_handle_profile(z_floor, gvb_z_top(u, w, first, layer, lip),
+                             gvb_rim_clear(u, w, first, layer, lip))) > 0 ? u
+    : gvb_handle_min_units(w, first, layer, z_floor, u + 1, lip);
 
-function gvb_handle_errors(handles, handle_ends, height_units, w, first, layer, z_floor) =
+function gvb_handle_errors(handles, handle_ends, height_units, w, first, layer, z_floor, lip = false) =
     !handles ? [] : [
         if (handle_ends != "short" && handle_ends != "long")
             str("GVB error: handle_ends must be short or long (got ", handle_ends, ")"),
-        if (len(gvb_handle_profile(z_floor, gvb_z_top(height_units, w, first, layer))) == 0)
-            str("GVB error: the bin is too short for handles; use height_units ",
-                gvb_handle_min_units(w, first, layer, z_floor), " or more (got ", height_units, ")"),
+        if (len(gvb_handle_profile(z_floor, gvb_z_top(height_units, w, first, layer, lip),
+                                   gvb_rim_clear(height_units, w, first, layer, lip))) == 0)
+            str("GVB error: the bin is too short for handles", lip ? " with the stacking lip" : "",
+                "; use height_units ", gvb_handle_min_units(w, first, layer, z_floor, 2, lip),
+                " or more (got ", height_units, ")"),
     ];
 
+// One wall-pocket prism on the +X face at x = half, centred on Y, `width` wide.
+// Opening zb..zt at the face: 45 degree floor in to depth d, flat back, 45
+// degree roof out. Shared by the handles and the label recess.
+module _gvb_wall_pocket(half, width, zb, zt, d) {
+    translate([half, 0, 0]) rotate([90, 0, 0]) linear_extrude(width, center = true)
+        polygon([[1, zb], [0, zb], [-d, zb + d], [-d, zt - d], [0, zt], [1, zt]]);
+}
+
 // Two pocket prisms on the walls normal to gvb_handle_axis(), centred, W wide.
-module gvb_handle_cutters(grid_x, grid_y, handle_ends, z_floor, z_top) {
-    prof = gvb_handle_profile(z_floor, z_top);
+module gvb_handle_cutters(grid_x, grid_y, handle_ends, z_floor, z_top, rim = GVB_HANDLE_RIM) {
+    prof = gvb_handle_profile(z_floor, z_top, rim);
     if (len(prof) == 2) {
         h = prof[0];
         d = prof[1];
-        zt = z_top - GVB_HANDLE_RIM;
+        zt = z_top - rim;
         zb = zt - h;
         axis = gvb_handle_axis(grid_x, grid_y, handle_ends);
         size = gvb_outline_size(grid_x, grid_y);
@@ -392,9 +439,385 @@ module gvb_handle_cutters(grid_x, grid_y, handle_ends, z_floor, z_top) {
         w = gvb_handle_width(grid_x, grid_y, axis);
         rotate([0, 0, axis == "x" ? 0 : 90])
             for (m = [0, 1]) mirror([m, 0, 0])
-                translate([half, 0, 0]) rotate([90, 0, 0]) linear_extrude(w, center = true)
-                    polygon([[1, zb], [0, zb], [-d, zb + d], [-d, zt - d], [0, zt], [1, zt]]);
+                _gvb_wall_pocket(half, w, zb, zt, d);
     }
+}
+
+// === stacking lip ===
+// Optional formed socket at the top of the wall. Near the top the single vase
+// wall steps inward at 45 degrees and flares back out at 45 degrees toward
+// the outline (the snapped-down z_top stops the flare up to one layer short),
+// so its inner face is the Gridfinity foot profile: the outer face of the
+// upper bin's outer feet seats on it. Outer-face insets are foot inset - w.
+// Every slope is 45 degrees and every cross-section is one rounded rectangle.
+// Only z_floor / z_top / w are read, never base internals.
+
+GVB_LIP_GAP = 0.5;        // flat wall between a handle pocket's top and the lip
+GVB_LIP_MIN_SEAT = 0.3;   // least height of the 45 degree seat face left under the rim
+
+// Bottom of the bin above, when seated: exactly 7 mm per unit.
+function gvb_lip_z_seat(height_units) = gvb_height_unit() * height_units;
+
+// Where the wall starts stepping inward (45 degrees down to the seat's crease).
+function gvb_lip_z_start(height_units, w) =
+    gvb_lip_z_seat(height_units) - (gvb_foot_profile()[0][1] - w);
+
+// Outer-face profile [[z, inset], ...] from the lip start to z_top.
+function gvb_lip_profile(height_units, w, first, layer) =
+    let (s = gvb_lip_z_seat(height_units),
+         zt = gvb_z_top(height_units, w, first, layer, true),
+         fp = gvb_foot_profile())
+    concat([[gvb_lip_z_start(height_units, w), 0]],
+           [for (q = fp) if (s + q[0] < zt - GVB_EPS) [s + q[0], q[1] - w]],
+           [[zt, max(0, s + gvb_foot_height() - w - zt)]]);
+
+// Clearance a handle pocket keeps below z_top.
+function gvb_rim_clear(height_units, w, first, layer, lip = false) =
+    !lip ? GVB_HANDLE_RIM
+    : gvb_z_top(height_units, w, first, layer, true) - gvb_lip_z_start(height_units, w) + GVB_LIP_GAP;
+
+// Narrowest opening inside the lip (the foot's bottom size).
+function gvb_lip_opening(grid_x, grid_y) =
+    let (o = gvb_outline_size(grid_x, grid_y), i = gvb_foot_profile()[0][1])
+    [o[0] - 2 * i, o[1] - 2 * i];
+
+function gvb_lip_errors(lip, height_units, w, first, layer) =
+    !lip ? [] : [
+        if (gvb_z_top(height_units, w, first, layer, true)
+            - (gvb_lip_z_seat(height_units) + gvb_foot_profile()[2][0]) < GVB_LIP_MIN_SEAT - GVB_EPS)
+            str("GVB error: line width ", w, " mm is too wide for the stacking lip at ", layer,
+                " mm layers; the seat face would be cut off. Use a thinner line width or turn stacking_lip off"),
+    ];
+
+// Solid from a [[z, inset], ...] profile of rounded-rectangle sections
+// (insets measured in from the outline), bottom up. Each segment is the hull
+// of two thin slabs, trimmed to the segment's z range. The slabs are placed so
+// the outer face runs exactly through the profile points: just above both ends
+// when the segment goes outward, just below both when it goes in or straight
+// up. (Slabs inside the segment would make 45 degree faces slightly flatter.)
+module _gvb_profile_solid(outline, pts) {
+    big = max(outline[0], outline[1]) + 10;
+    for (i = [0 : len(pts) - 2]) {
+        dz = pts[i + 1][1] < pts[i][1] ? 0 : -GVB_SLICE;
+        intersection() {
+            hull() {
+                translate([0, 0, pts[i][0] + dz]) linear_extrude(GVB_SLICE)
+                    gvb_rounded_rect([outline[0] - 2 * pts[i][1], outline[1] - 2 * pts[i][1]],
+                                     gvb_top_radius() - pts[i][1]);
+                translate([0, 0, pts[i + 1][0] + dz]) linear_extrude(GVB_SLICE)
+                    gvb_rounded_rect([outline[0] - 2 * pts[i + 1][1], outline[1] - 2 * pts[i + 1][1]],
+                                     gvb_top_radius() - pts[i + 1][1]);
+            }
+            translate([-big / 2, -big / 2, pts[i][0]]) cube([big, big, pts[i + 1][0] - pts[i][0]]);
+        }
+    }
+}
+
+// The solid wall from z_floor to z_top with the lip formed in it.
+module gvb_lip_wall(grid_x, grid_y, height_units, w, first, layer, z_floor) {
+    _gvb_profile_solid(gvb_outline_size(grid_x, grid_y),
+                       concat([[z_floor - GVB_SLICE, 0]], gvb_lip_profile(height_units, w, first, layer)));
+}
+
+// The inside of the printed wall (outer face moved in by w), to z_top + 1.
+module _gvb_lip_hollow(grid_x, grid_y, height_units, w, first, layer, z_floor) {
+    prof = gvb_lip_profile(height_units, w, first, layer);
+    top = prof[len(prof) - 1];
+    _gvb_profile_solid(gvb_outline_size(grid_x, grid_y),
+                       concat([[z_floor, w]], [for (q = prof) [q[0], q[1] + w]], [[top[0] + 1, top[1] + w]]));
+}
+
+// === label recess ===
+// Optional shallow recess on the outside of one wall for a stick-on label
+// (an overhanging label shelf can't print in vase mode). Same profile as the
+// handle pocket: 45 degree floor, flat back label_height + GVB_LABEL_TOL tall,
+// 45 degree roof. Top of the opening at z_top - GVB_HANDLE_RIM, or, with the
+// stacking lip, GVB_LIP_GAP below the lip start (gvb_rim_clear(), as handles).
+
+GVB_LABEL_TOL = 0.5;        // extra height on the flat back so the label fits easily
+GVB_LABEL_DEPTH = 1.2;      // auto depth (raised to one line width)
+GVB_LABEL_MAX_DEPTH = 5;
+GVB_LABEL_MAX_W = 80;       // auto width cap
+GVB_LABEL_MIN_W = 10;
+
+function gvb_label_walls() = ["front", "back", "left", "right"];
+
+// Axis normal to the wall ("x" for left/right), the same sense as gvb_handle_axis().
+function gvb_label_axis(label_wall) =
+    label_wall == "left" || label_wall == "right" ? "x" : "y";
+
+// Rotation about Z that takes the +X face to the label wall.
+function _gvb_label_angle(label_wall) =
+    label_wall == "right" ? 0 : label_wall == "back" ? 90 : label_wall == "left" ? 180 : 270;
+
+// Auto depth is rounded UP to 0.01 mm so it's never under one line width.
+function gvb_label_depth(w, label_depth) =
+    label_depth > 0 ? label_depth : ceil(max(GVB_LABEL_DEPTH, w) * 100 - 1e-6) / 100;
+
+function gvb_label_wall_length(grid_x, grid_y, label_wall) =
+    let (size = gvb_outline_size(grid_x, grid_y))
+    gvb_label_axis(label_wall) == "x" ? size[1] : size[0];
+
+// Explicit width wins; auto = wall length minus the corner clearance, capped.
+function gvb_label_width(grid_x, grid_y, label_wall, label_width) =
+    label_width > 0 ? label_width
+    : min(GVB_LABEL_MAX_W, gvb_label_wall_length(grid_x, grid_y, label_wall) - 2 * GVB_HANDLE_CORNER);
+
+// Total opening height on the outer face: flat back + two 45 degree slopes.
+function gvb_label_opening(label_height, d) = label_height + GVB_LABEL_TOL + 2 * d;
+
+function _gvb_label_fits(label_height, d, z_floor, z_top, rim = GVB_HANDLE_RIM) =
+    (z_top - rim) - gvb_label_opening(label_height, d) >= z_floor + GVB_HANDLE_FLOOR - GVB_EPS;
+
+function gvb_label_min_units(label_height, d, w, first, layer, z_floor, u = 2, lip = false) =
+    u > 200 ? u
+    : _gvb_label_fits(label_height, d, z_floor, gvb_z_top(u, w, first, layer, lip),
+                      gvb_rim_clear(u, w, first, layer, lip)) ? u
+    : gvb_label_min_units(label_height, d, w, first, layer, z_floor, u + 1, lip);
+
+function gvb_label_errors(label, label_wall, label_height, label_depth, label_width,
+                          handles, handle_ends, grid_x, grid_y, height_units,
+                          w, first, layer, z_floor, lip = false) =
+    !label ? [] :
+    let (wall_ok = len([for (s = gvb_label_walls()) if (s == label_wall) s]) > 0,
+         h_ok = is_num(label_height) && label_height > 0,
+         d_ok = is_num(label_depth) && label_depth >= 0 && label_depth <= GVB_LABEL_MAX_DEPTH,
+         d = gvb_label_depth(w, label_depth),
+         max_w = gvb_label_wall_length(grid_x, grid_y, label_wall) - 2 * GVB_HANDLE_CORNER)
+    [
+        if (!wall_ok)
+            str("GVB error: label_wall must be front, back, left or right (got ", label_wall, ")"),
+        if (!h_ok)
+            str("GVB error: label_height must be over 0 mm (got ", label_height, ")"),
+        if (!d_ok)
+            str("GVB error: label_depth must be 0 (auto) or up to ", GVB_LABEL_MAX_DEPTH,
+                " mm (got ", label_depth, ")"),
+        if (!is_num(label_width) || label_width < 0 || (label_width > 0 && label_width < GVB_LABEL_MIN_W))
+            str("GVB error: label_width must be 0 (auto) or at least ", GVB_LABEL_MIN_W,
+                " mm (got ", label_width, ")"),
+        if (wall_ok && is_num(label_width) && label_width > max_w + GVB_EPS)
+            str("GVB error: label_width ", label_width, " mm is too wide for the ", label_wall,
+                " wall; the most is ", max_w, " mm (", GVB_HANDLE_CORNER, " mm clear of each corner)"),
+        if (wall_ok && handles && gvb_label_axis(label_wall) == gvb_handle_axis(grid_x, grid_y, handle_ends))
+            str("GVB error: the label recess and a handle are both on the ", label_wall,
+                " wall; move the label (label_wall) or the handles (handle_ends)"),
+        if (h_ok && d_ok && !_gvb_label_fits(label_height, d, z_floor,
+                                             gvb_z_top(height_units, w, first, layer, lip),
+                                             gvb_rim_clear(height_units, w, first, layer, lip)))
+            str("GVB error: the bin is too short for a ", label_height, " mm label",
+                lip ? " with the stacking lip" : "", "; use height_units ",
+                gvb_label_min_units(label_height, d, w, first, layer, z_floor, 2, lip),
+                " or more (got ", height_units, ")"),
+    ];
+
+function gvb_label_warnings(label, label_depth, w) =
+    label && is_num(label_depth) && label_depth > 0 && label_depth < w - GVB_EPS
+        ? [str("GVB warning: label_depth ", label_depth, " mm is under one line width (", w,
+               " mm); the recess may barely show")]
+        : [];
+
+// The recess prism on the chosen wall.
+module gvb_label_cutter(grid_x, grid_y, label_wall, label_height, label_depth, label_width, w, z_top,
+                        rim = GVB_HANDLE_RIM) {
+    d = gvb_label_depth(w, label_depth);
+    zt = z_top - rim;
+    zb = zt - gvb_label_opening(label_height, d);
+    size = gvb_outline_size(grid_x, grid_y);
+    half = (gvb_label_axis(label_wall) == "x" ? size[0] : size[1]) / 2;
+    rotate([0, 0, _gvb_label_angle(label_wall)])
+        _gvb_wall_pocket(half, gvb_label_width(grid_x, grid_y, label_wall, label_width), zb, zt, d);
+}
+
+// === scoop ===
+// Optional scoop: one wall starts inset by depth d at z_floor and rises to the
+// full outline. Profile (t = height above z_floor, inset s(t)): a 45 degree
+// chamfer, then a circular arc of radius 2d, tangent to the chamfer at 45
+// degrees and to the wall at vertical. The inset never shrinks faster than it
+// rises (|ds/dt| <= 1), so the wall's outward lean stays at 45 degrees or
+// steeper. Rise = d * (2 * sqrt(2) - 1), about 1.83 d. The scoop stays below
+// the rim clearance (rim: GVB_HANDLE_RIM, or gvb_rim_clear() with the stacking
+// lip, as handles and the label do) and below a handle pocket or the label
+// recess on the same wall (those sit at the top, the scoop at the bottom).
+// Only z_floor / z_top / rim and the pocket / recess heights are read.
+
+GVB_SCOOP_AUTO_MAX = 7.5;   // auto depth cap (rise about 13.7 mm)
+GVB_SCOOP_MIN_D = 1.5;      // smaller is not worth printing
+GVB_SCOOP_ARC_STEPS = 8;    // segments in the arc
+
+function gvb_scoop_rise(d) = d * (2 * sqrt(2) - 1);
+
+// Inset of the scoop wall at height t above z_floor.
+function gvb_scoop_inset(d, t) =
+    let (r = 2 * d, rise = gvb_scoop_rise(d), c = d * (sqrt(2) - 1))
+    t <= 0 ? d
+    : t >= rise ? 0
+    : t <= c ? d - t
+    : r - sqrt(r * r - (rise - t) * (rise - t));
+
+// "x" when the scoop is on a +-X wall, else "y".
+function gvb_scoop_axis(scoop_wall) =
+    scoop_wall == "left" || scoop_wall == "right" ? "x" : "y";
+
+function _gvb_scoop_wall_ok(scoop_wall) =
+    scoop_wall == "front" || scoop_wall == "back" || scoop_wall == "left" || scoop_wall == "right";
+
+// True when handle pockets sit on the scoop's wall.
+function gvb_scoop_handle_clash(grid_x, grid_y, scoop_wall, handles, handle_ends) =
+    handles && gvb_handle_axis(grid_x, grid_y, handle_ends) == gvb_scoop_axis(scoop_wall);
+
+// Opening height of a label recess on the scoop's wall, else 0.
+function gvb_scoop_label_above(scoop_wall, label, label_wall, label_height, label_depth, w) =
+    label && label_wall == scoop_wall && is_num(label_height) && label_height > 0
+    && is_num(label_depth) && label_depth >= 0
+        ? gvb_label_opening(label_height, gvb_label_depth(w, label_depth)) : 0;
+
+// Height the scoop may rise to above z_floor: up to the rim clearance zone
+// (rim below z_top), or up to the bottom of a handle pocket (clash) or of a
+// label recess `above` mm tall on the same wall.
+function gvb_scoop_room(z_floor, z_top, clash, rim = GVB_HANDLE_RIM, above = 0) =
+    let (space = z_top - rim - z_floor,
+         prof = gvb_handle_profile(z_floor, z_top, rim))
+    space - max(clash && len(prof) == 2 ? prof[0] : 0, above);
+
+function _gvb_floor2(x) = floor(x * 100 + GVB_EPS) / 100;
+
+// Largest depth that fits: by height (room) and by width (a third of the
+// outline across the scoop wall).
+function gvb_scoop_max_depth(grid_x, grid_y, scoop_wall, room) =
+    let (size = gvb_outline_size(grid_x, grid_y),
+         across = gvb_scoop_axis(scoop_wall) == "x" ? size[0] : size[1])
+    _gvb_floor2(min(room / gvb_scoop_rise(1), across / 3));
+
+// Depth used: the explicit value, or auto = min(7.5, rim space / 3, what fits).
+function gvb_scoop_depth(grid_x, grid_y, scoop_wall, scoop_depth, z_floor, z_top, clash,
+                         rim = GVB_HANDLE_RIM, above = 0) =
+    scoop_depth > 0 ? scoop_depth
+    : _gvb_floor2(min(GVB_SCOOP_AUTO_MAX, (z_top - rim - z_floor) / 3,
+                      gvb_scoop_max_depth(grid_x, grid_y, scoop_wall,
+                                          gvb_scoop_room(z_floor, z_top, clash, rim, above))));
+
+// Smallest height_units where the auto scoop (and same-wall pockets / label) fit.
+function gvb_scoop_min_units(grid_x, grid_y, scoop_wall, w, first, layer, z_floor, clash, u = 2,
+                             lip = false, above = 0) =
+    u > 200 ? u
+    : let (z_top = gvb_z_top(u, w, first, layer, lip),
+           rim = gvb_rim_clear(u, w, first, layer, lip))
+      (!clash || len(gvb_handle_profile(z_floor, z_top, rim)) == 2)
+      && gvb_scoop_depth(grid_x, grid_y, scoop_wall, 0, z_floor, z_top, clash, rim, above)
+         >= GVB_SCOOP_MIN_D - GVB_EPS ? u
+    : gvb_scoop_min_units(grid_x, grid_y, scoop_wall, w, first, layer, z_floor, clash, u + 1, lip,
+                           above);
+
+function gvb_scoop_errors(scoop, scoop_wall, scoop_depth, grid_x, grid_y, height_units,
+                          handles, handle_ends, w, first, layer, z_floor, lip = false,
+                          label = false, label_wall = "front", label_height = 12, label_depth = 0) =
+    !scoop ? []
+    : !_gvb_scoop_wall_ok(scoop_wall) ?
+        [str("GVB error: scoop_wall must be front, back, left or right (got ", scoop_wall, ")")]
+    : !is_num(scoop_depth) || scoop_depth < 0 ?
+        [str("GVB error: scoop_depth must be 0 (auto) or a positive number of mm (got ", scoop_depth, ")")]
+    : let (z_top = gvb_z_top(height_units, w, first, layer, lip),
+           rim = gvb_rim_clear(height_units, w, first, layer, lip),
+           clash = gvb_scoop_handle_clash(grid_x, grid_y, scoop_wall, handles, handle_ends),
+           above = gvb_scoop_label_above(scoop_wall, label, label_wall, label_height, label_depth, w),
+           room = gvb_scoop_room(z_floor, z_top, clash, rim, above),
+           dmax = gvb_scoop_max_depth(grid_x, grid_y, scoop_wall, room),
+           d = gvb_scoop_depth(grid_x, grid_y, scoop_wall, scoop_depth, z_floor, z_top, clash, rim, above),
+           where = clash ? "below the handle pockets on the same wall"
+                   : above > 0 ? "below the label recess on the same wall"
+                   : lip ? str("below the stacking lip (", _gvb_r2(rim), " mm rim clearance)")
+                   : str("below the ", _gvb_r2(rim), " mm rim clearance"))
+    [
+        if (scoop_depth > 0 && d > dmax + GVB_EPS)
+            str("GVB error: scoop_depth ", d, " mm does not fit ", where, " on this bin; use ",
+                max(dmax, 0), " mm or less, or 0 for auto",
+                clash ? ", or move the scoop or the handles (handle_ends) to another wall"
+                : above > 0 ? ", or move the scoop or the label (label_wall) to another wall" : ""),
+        if (scoop_depth == 0 && d < GVB_SCOOP_MIN_D - GVB_EPS)
+            clash ? str("GVB error: the scoop and the handle pockets share the ", scoop_wall,
+                        " wall and don't both fit; use height_units ",
+                        gvb_scoop_min_units(grid_x, grid_y, scoop_wall, w, first, layer, z_floor, true, 2, lip),
+                        " or more, or put the scoop on a wall without pockets (got ", height_units, ")")
+            : above > 0 ? str("GVB error: the scoop and the label recess share the ", scoop_wall,
+                        " wall and don't both fit (the label sits at the top, the scoop below it); use height_units ",
+                        gvb_scoop_min_units(grid_x, grid_y, scoop_wall, w, first, layer, z_floor, false, 2, lip,
+                                            above),
+                        " or more, or put the scoop or the label (label_wall) on another wall (got ",
+                        height_units, ")")
+                  : str("GVB error: the bin is too short for a scoop", lip ? " with the stacking lip" : "",
+                        "; use height_units ",
+                        gvb_scoop_min_units(grid_x, grid_y, scoop_wall, w, first, layer, z_floor, false, 2, lip),
+                        " or more (got ", height_units, ")"),
+    ];
+
+// Heights (above z_floor) where the profile is sampled: the chamfer's bottom,
+// then the arc in equal angle steps from 45 degrees (the chamfer's top) to 90.
+function _gvb_scoop_ts(d) =
+    let (rise = gvb_scoop_rise(d), r = 2 * d)
+    concat([0], [for (i = [0 : GVB_SCOOP_ARC_STEPS])
+                    rise - r * sin(45 * (1 - i / GVB_SCOOP_ARC_STEPS))]);
+
+// The outline with one wall moved in by s, corners kept at the top radius,
+// optionally shrunk by `shrink` (for the as-printed hollow).
+module _gvb_scoop_outline(grid_x, grid_y, scoop_wall, s, shrink = 0) {
+    size = gvb_outline_size(grid_x, grid_y);
+    ax = gvb_scoop_axis(scoop_wall) == "x";
+    sign = scoop_wall == "front" || scoop_wall == "left" ? 1 : -1;   // toward the centre
+    offset(delta = -shrink)
+        translate(ax ? [sign * s / 2, 0] : [0, sign * s / 2])
+            gvb_rounded_rect(ax ? [size[0] - s, size[1]] : [size[0], size[1] - s], gvb_top_radius());
+}
+
+// The wall solid from z_floor (minus a slice) to z_top, with the scoop.
+// Consecutive profile samples are hulled; each piece's sections are linear
+// blends of two rounded rectangles, so every slice is one rounded rectangle.
+module gvb_scoop_wall(grid_x, grid_y, scoop_wall, d, z_floor, z_top, shrink = 0) {
+    ts = _gvb_scoop_ts(d);
+    rise = gvb_scoop_rise(d);
+    for (i = [0 : len(ts) - 2])
+        hull() {
+            translate([0, 0, z_floor + ts[i] - (i == 0 ? GVB_SLICE : 0)]) linear_extrude(GVB_SLICE)
+                _gvb_scoop_outline(grid_x, grid_y, scoop_wall, gvb_scoop_inset(d, ts[i]), shrink);
+            translate([0, 0, z_floor + ts[i + 1] - GVB_SLICE]) linear_extrude(GVB_SLICE)
+                _gvb_scoop_outline(grid_x, grid_y, scoop_wall, gvb_scoop_inset(d, ts[i + 1]), shrink);
+        }
+    translate([0, 0, z_floor + rise - GVB_SLICE]) linear_extrude(z_top - z_floor - rise + GVB_SLICE)
+        _gvb_scoop_outline(grid_x, grid_y, scoop_wall, 0, shrink);
+}
+
+// === wall ===
+// The solid wall from z_floor to z_top, with the stacking lip and/or the scoop
+// (d = scoop depth, 0 = none). The scoop stays below the lip, so their
+// intersection is the lip at the top and the scoop at the bottom.
+module gvb_wall(grid_x, grid_y, height_units, w, first, layer, z_floor, z_top, lip, scoop_wall, d) {
+    if (d > 0 && lip)
+        intersection() {
+            gvb_lip_wall(grid_x, grid_y, height_units, w, first, layer, z_floor);
+            gvb_scoop_wall(grid_x, grid_y, scoop_wall, d, z_floor, z_top + 1);
+        }
+    else if (d > 0)
+        gvb_scoop_wall(grid_x, grid_y, scoop_wall, d, z_floor, z_top);
+    else if (lip)
+        gvb_lip_wall(grid_x, grid_y, height_units, w, first, layer, z_floor);
+    else
+        translate([0, 0, z_floor - GVB_SLICE]) linear_extrude(z_top - z_floor + GVB_SLICE)
+            gvb_rounded_rect(gvb_outline_size(grid_x, grid_y), gvb_top_radius());
+}
+
+// The inside of the printed wall (outer face moved in by w), to z_top + 1.
+module _gvb_wall_hollow(grid_x, grid_y, height_units, w, first, layer, z_floor, z_top, lip, scoop_wall, d) {
+    if (d > 0 && lip)
+        intersection() {
+            _gvb_lip_hollow(grid_x, grid_y, height_units, w, first, layer, z_floor);
+            gvb_scoop_wall(grid_x, grid_y, scoop_wall, d, z_floor + GVB_SLICE, z_top + 2, shrink = w);
+        }
+    else if (d > 0)
+        gvb_scoop_wall(grid_x, grid_y, scoop_wall, d, z_floor + GVB_SLICE, z_top + 1, shrink = w);
+    else if (lip)
+        _gvb_lip_hollow(grid_x, grid_y, height_units, w, first, layer, z_floor);
+    else
+        translate([0, 0, z_floor]) linear_extrude(z_top - z_floor + 1)
+            offset(delta = -w) gvb_rounded_rect(gvb_outline_size(grid_x, grid_y), gvb_top_radius());
 }
 
 // === dividers (EXPERIMENTAL) ===
@@ -406,8 +829,11 @@ module gvb_handle_cutters(grid_x, grid_y, handle_ends, z_floor, z_top) {
 // outline stays one loop. Slicers fill cracks narrower than 2x their "slice gap
 // closing radius" (default 0.049 mm in Bambu Studio, OrcaSlicer, PrusaSlicer),
 // so the slit must be wider than 0.098 mm, but much narrower than w so the
-// passes fuse. Fins stop GVB_HANDLE_RIM below the rim, clear of a stacked bin's feet.
-// Only z_floor / z_top are read.
+// passes fuse. Fins stop the rim clearance below the rim (GVB_HANDLE_RIM, or
+// gvb_rim_clear() with the stacking lip, as handles / label / scoop), clear of a
+// stacked bin's feet and of the lip. On a scooped wall the fins start at the
+// scooped face; they must stay clear of handle pockets and the label recess.
+// Only z_floor / z_top / rim and the pocket / recess / scoop sizes are read.
 
 GVB_DIVIDER_SLIT = 0.15;            // auto slit: 1.5x the default closing width (2 x 0.049)
 GVB_SLICE_CLOSING_RADIUS = 0.049;   // slicer default (Bambu Studio, OrcaSlicer, PrusaSlicer)
@@ -440,34 +866,74 @@ function gvb_divider_cell(n, length, w, slit) = (length - 2 * w) / (n + 1) - 2 *
 function gvb_divider_max(length, w, slit) =
     max(0, floor((length - 2 * w) / (GVB_DIVIDER_MIN_CELL + 2 * w + slit) + GVB_EPS) - 1);
 
-// Fin top: GVB_HANDLE_RIM below the rim, snapped down to a layer boundary.
-function gvb_divider_top(z_top, first, layer) =
-    let (z = z_top - GVB_HANDLE_RIM) first + floor((z - first) / layer + GVB_EPS) * layer;
+// Fin top: rim below z_top (GVB_HANDLE_RIM, or gvb_rim_clear() with the
+// stacking lip, as handles / label / scoop), snapped down to a layer boundary.
+function gvb_divider_top(z_top, first, layer, rim = GVB_HANDLE_RIM) =
+    let (z = z_top - rim) first + floor((z - first) / layer + GVB_EPS) * layer;
+
+// True when a fin runs into something `depth` deep and `width` wide set into a wall
+// (a handle pocket, the label recess, the scoop). same_axis: it is on a wall
+// parallel to the fins, so the outer fins keep w clear of its inner face; else
+// it is on a wall the fins come out of, so the fins keep w clear of its width.
+function _gvb_divider_wall_clash(pos, len_, half_fin, w, same_axis, depth, width) =
+    same_axis
+        ? max([for (p = pos) abs(p)]) + half_fin > len_[0] / 2 - depth - 2 * w + GVB_EPS
+        : min([for (p = pos) abs(p)]) - half_fin < width / 2 + w - GVB_EPS;
 
 // True when a fin would run into a handle pocket (or its wall).
-function gvb_divider_handle_clash(grid_x, grid_y, axis, n, w, slit, handle_ends, z_floor, z_top) =
-    let (prof = gvb_handle_profile(z_floor, z_top),
+function gvb_divider_handle_clash(grid_x, grid_y, axis, n, w, slit, handle_ends, z_floor, z_top,
+                                  rim = GVB_HANDLE_RIM) =
+    let (prof = gvb_handle_profile(z_floor, z_top, rim),
          h_axis = gvb_handle_axis(grid_x, grid_y, handle_ends),
-         len_ = _gvb_divider_lengths(grid_x, grid_y, axis),
-         pos = gvb_divider_positions(n, len_[0], w),
-         half_fin = slit / 2 + w)
+         len_ = _gvb_divider_lengths(grid_x, grid_y, axis))
     len(prof) != 2 || n < 1 ? false
-    : h_axis == axis
-        // pockets on the walls parallel to the fins: keep w clear of the pocket's wall
-        ? max([for (p = pos) abs(p)]) + half_fin > len_[0] / 2 - prof[1] - 2 * w + GVB_EPS
-        // pockets on the walls the fins come out of: stay w clear of the pocket width
-        : min([for (p = pos) abs(p)]) - half_fin < gvb_handle_width(grid_x, grid_y, h_axis) / 2 + w - GVB_EPS;
+    : _gvb_divider_wall_clash(gvb_divider_positions(n, len_[0], w), len_, slit / 2 + w, w,
+                              h_axis == axis, prof[1], gvb_handle_width(grid_x, grid_y, h_axis));
+
+// True when a fin would cut through the label recess (fins on the label's wall
+// inside its width; they always overlap it in height), or, with the label on a
+// wall parallel to the fins, would run into the recess's inner wall.
+function gvb_divider_label_clash(grid_x, grid_y, axis, n, w, slit, label_wall, label_depth, label_width) =
+    let (len_ = _gvb_divider_lengths(grid_x, grid_y, axis))
+    n < 1 ? false
+    : _gvb_divider_wall_clash(gvb_divider_positions(n, len_[0], w), len_, slit / 2 + w, w,
+                              gvb_label_axis(label_wall) == axis, gvb_label_depth(w, label_depth),
+                              gvb_label_width(grid_x, grid_y, label_wall, label_width));
+
+// Scoop d mm deep (0 = none) on a wall parallel to the fins: true when the outer
+// fins would run into the scooped wall. (On a wall the fins come out of, the
+// slits run through the scooped face; see gvb_divider_scoop_short.)
+function gvb_divider_scoop_clash(grid_x, grid_y, axis, n, w, slit, scoop_wall, d) =
+    let (len_ = _gvb_divider_lengths(grid_x, grid_y, axis))
+    n < 1 || d <= 0 || gvb_scoop_axis(scoop_wall) != axis ? false
+    : _gvb_divider_wall_clash(gvb_divider_positions(n, len_[0], w), len_, slit / 2 + w, w, true, d, 0);
+
+// Scoop d mm deep on a wall the fins come out of: the slits are cut from outside
+// the full outline, so on that wall they start at the scooped (inset) face and
+// the fins there are d shorter at the floor. True when that leaves under w of slit.
+function gvb_divider_scoop_short(grid_x, grid_y, axis, w, gap, scoop_wall, d) =
+    let (len_ = _gvb_divider_lengths(grid_x, grid_y, axis))
+    d > 0 && gvb_scoop_axis(scoop_wall) != axis && gvb_divider_depth(len_[1], w, gap) - d < w - GVB_EPS;
 
 function _gvb_divider_axis_name(axis) = axis == "x" ? "dividers_x" : "dividers_y";
 
+// rim: as gvb_divider_top(). label_*: the label recess, if label. d_scoop: the
+// scoop depth in use (0 = no scoop), on scoop_wall.
 function gvb_divider_errors(dividers_x, dividers_y, divider_slit, divider_gap, w,
-                            grid_x, grid_y, handles, handle_ends, z_floor, z_top) =
+                            grid_x, grid_y, handles, handle_ends, z_floor, z_top,
+                            rim = GVB_HANDLE_RIM,
+                            label = false, label_wall = "front", label_depth = 0, label_width = 0,
+                            scoop_wall = "front", d_scoop = 0) =
     let (axis = gvb_divider_axis(dividers_x, dividers_y),
          n = axis == "x" ? dividers_x : dividers_y,
          slit = gvb_divider_slit(divider_slit),
          gap = gvb_divider_gap(divider_gap, w),
          ok_n = _gvb_int_in(dividers_x, 0, 1e9) && _gvb_int_in(dividers_y, 0, 1e9),
-         len_ = axis == "" ? [0, 0] : _gvb_divider_lengths(grid_x, grid_y, axis))
+         ok = axis != "" && ok_n && is_num(divider_slit) && is_num(divider_gap),
+         len_ = axis == "" ? [0, 0] : _gvb_divider_lengths(grid_x, grid_y, axis),
+         label_ok = label && len([for (s = gvb_label_walls()) if (s == label_wall) s]) > 0
+                    && is_num(label_depth) && label_depth >= 0 && is_num(label_width) && label_width >= 0,
+         name = _gvb_divider_axis_name(axis))
     [
         if (!_gvb_int_in(dividers_x, 0, 1e9))
             str("GVB error: dividers_x must be a whole number, 0 or more (got ", dividers_x, ")"),
@@ -486,15 +952,30 @@ function gvb_divider_errors(dividers_x, dividers_y, divider_slit, divider_gap, w
             str("GVB error: divider_gap ", gap, " mm must be at least half the line width (", w / 2,
                 " mm), or the slicer may split the outline where the fins meet"),
         if (axis != "" && ok_n && is_num(divider_slit) && n > gvb_divider_max(len_[0], w, slit))
-            str("GVB error: too many dividers: ", _gvb_divider_axis_name(axis), " = ", n,
+            str("GVB error: too many dividers: ", name, " = ", n,
                 " leaves compartments under ", GVB_DIVIDER_MIN_CELL, " mm; use at most ",
                 gvb_divider_max(len_[0], w, slit), " for this size"),
         if (axis != "" && ok_n && is_num(divider_gap) && gvb_divider_depth(len_[1], w, gap) < w)
             str("GVB error: divider_gap ", gap, " mm leaves no room for the fins on this size"),
-        if (axis != "" && ok_n && handles && is_num(divider_slit)
-            && gvb_divider_handle_clash(grid_x, grid_y, axis, n, w, slit, handle_ends, z_floor, z_top))
-            str("GVB error: a divider runs into a handle pocket; change ", _gvb_divider_axis_name(axis),
+        if (ok && handles
+            && gvb_divider_handle_clash(grid_x, grid_y, axis, n, w, slit, handle_ends, z_floor, z_top, rim))
+            str("GVB error: a divider runs into a handle pocket; change ", name,
                 " or handle_ends, or turn handles off"),
+        if (ok && label_ok
+            && gvb_divider_label_clash(grid_x, grid_y, axis, n, w, slit, label_wall, label_depth, label_width))
+            gvb_label_axis(label_wall) == axis
+                ? str("GVB error: a divider runs into the label recess on the ", label_wall,
+                      " wall; use a shallower label_depth or fewer ", name)
+                : str("GVB error: a divider would cut through the label recess on the ", label_wall,
+                      " wall (fins come out of that wall); narrow label_width to keep the fins ",
+                      w, " mm clear of it, move the label (label_wall) to a wall parallel to the fins, or use ",
+                      axis == "x" ? "dividers_y" : "dividers_x", " instead"),
+        if (ok && d_scoop > 0 && gvb_divider_scoop_clash(grid_x, grid_y, axis, n, w, slit, scoop_wall, d_scoop))
+            str("GVB error: a divider runs into the scoop on the ", scoop_wall, " wall (", d_scoop,
+                " mm deep); use a smaller scoop_depth or fewer ", name, ", or move the scoop"),
+        if (ok && d_scoop > 0 && gvb_divider_scoop_short(grid_x, grid_y, axis, w, gap, scoop_wall, d_scoop))
+            str("GVB error: the scoop on the ", scoop_wall, " wall (", d_scoop,
+                " mm deep) leaves the dividers' slits too short there; use a smaller scoop_depth or a smaller divider_gap"),
     ];
 
 function gvb_divider_warnings(dividers_x, dividers_y, divider_slit, w) =
@@ -552,50 +1033,100 @@ module _gvb_echo_settings(w, layer, first, bottom_layers, z_floor, z_top) {
 module gvb_bin(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
                first_layer_height, foot_wall_lines, solid_feet, base_style,
                handles = false, handle_ends = "short",
-               dividers_x = 0, dividers_y = 0, divider_slit = 0, divider_gap = 0,
-               magnet_holes = false, magnet_diameter = 6.5, magnet_depth = 2.4) {
+               magnet_holes = false, magnet_diameter = 6.5, magnet_depth = 2.4,
+               stacking_lip = false,
+               label = false, label_wall = "front", label_height = 12, label_depth = 0,
+               label_width = 0,
+               scoop = false, scoop_wall = "front", scoop_depth = 0,
+               dividers_x = 0, dividers_y = 0, divider_slit = 0, divider_gap = 0) {
     w = gvb_line_width(nozzle, line_width);
     layer = gvb_layer_height(nozzle, layer_height);
     first = gvb_first_layer(layer, first_layer_height);
     z_floor_ = gvb_base_z_floor(base_style, first, layer);
-    z_top_ = gvb_z_top(height_units, w, first, layer);
+    z_top_ = gvb_z_top(height_units, w, first, layer, stacking_lip);
+    rim_ = gvb_rim_clear(height_units, w, first, layer, stacking_lip);
     magnets = magnet_holes && base_style != "stub";
     hollow = !solid_feet && _gvb_cavity_fits(w, foot_wall_lines);
+    scoop_errs = gvb_scoop_errors(scoop, scoop_wall, scoop_depth, grid_x, grid_y, height_units,
+                                  handles, handle_ends, w, first, layer, z_floor_, stacking_lip,
+                                  label, label_wall, label_height, label_depth);
+    // scoop depth for the divider checks, only once the scoop inputs are known good
+    d_scoop_ = scoop && len(scoop_errs) == 0
+        ? gvb_scoop_depth(grid_x, grid_y, scoop_wall, scoop_depth, z_floor_, z_top_,
+                          gvb_scoop_handle_clash(grid_x, grid_y, scoop_wall, handles, handle_ends),
+                          rim_, gvb_scoop_label_above(scoop_wall, label, label_wall, label_height,
+                                                      label_depth, w))
+        : 0;
     errs = concat(gvb_errors(grid_x, grid_y, height_units, nozzle, w,
                              gvb_base_size_ok(base_style, grid_x, grid_y)),
-                  gvb_handle_errors(handles, handle_ends, height_units, w, first, layer, z_floor_),
-                  gvb_divider_errors(dividers_x, dividers_y, divider_slit, divider_gap, w,
-                                     grid_x, grid_y, handles, handle_ends, z_floor_, z_top_),
+                  gvb_handle_errors(handles, handle_ends, height_units, w, first, layer, z_floor_,
+                                    stacking_lip),
                   gvb_magnet_errors(magnets, magnet_diameter, magnet_depth, w, first, layer,
-                                    z_floor_, hollow));
+                                    z_floor_, hollow),
+                  gvb_lip_errors(stacking_lip, height_units, w, first, layer),
+                  gvb_label_errors(label, label_wall, label_height, label_depth, label_width,
+                                   handles, handle_ends, grid_x, grid_y, height_units,
+                                   w, first, layer, z_floor_, stacking_lip),
+                  scoop_errs,
+                  gvb_divider_errors(dividers_x, dividers_y, divider_slit, divider_gap, w,
+                                     grid_x, grid_y, handles, handle_ends, z_floor_, z_top_, rim_,
+                                     label, label_wall, label_depth, label_width,
+                                     scoop_wall, d_scoop_));
     assert(len(errs) == 0, _gvb_join(errs));
-    for (msg = concat(gvb_warnings(nozzle, w, layer),
-                      gvb_divider_warnings(dividers_x, dividers_y, divider_slit, w))) echo(msg);
+    for (msg = concat(gvb_warnings(nozzle, w, layer), gvb_label_warnings(label, label_depth, w),
+                      gvb_divider_warnings(dividers_x, dividers_y, divider_slit, w)))
+        echo(msg);
     z_floor = gvb_base_z_floor(base_style, first, layer);
-    z_top = gvb_z_top(height_units, w, first, layer);
+    z_top = gvb_z_top(height_units, w, first, layer, stacking_lip);
+    rim = gvb_rim_clear(height_units, w, first, layer, stacking_lip);
     _gvb_echo_settings(w, layer, first, gvb_base_bottom_layers(base_style, first, layer), z_floor, z_top);
     if (handles) {
-        prof = gvb_handle_profile(z_floor, z_top);
+        prof = gvb_handle_profile(z_floor, z_top, rim);
         echo(str("GVB_SETTING handle_height=", prof[0]));
         echo(str("GVB_SETTING handle_depth=", prof[1]));
     }
-    dividers = gvb_divider_axis(dividers_x, dividers_y) != "";
-    slit = gvb_divider_slit(divider_slit);
-    gap = gvb_divider_gap(divider_gap, w);
-    z_fin_top = gvb_divider_top(z_top, first, layer);
-    if (dividers) _gvb_echo_dividers(grid_x, grid_y, dividers_x, dividers_y, slit, gap, w, z_fin_top);
+    if (stacking_lip) {
+        op = gvb_lip_opening(grid_x, grid_y);
+        echo(str("GVB_SETTING stack_pitch=", gvb_seat_pitch(height_units, w, first, layer, true)));
+        echo(str("GVB_SETTING lip_start=", gvb_lip_z_start(height_units, w)));
+        echo(str("GVB_SETTING lip_opening=", op[0], "x", op[1]));
+    }
     if (magnets) {
         echo(str("GVB_SETTING magnet_holes=", 4 * grid_x * grid_y));
         echo(str("GVB_SETTING magnet_diameter=", magnet_diameter));
         echo(str("GVB_SETTING magnet_depth=", gvb_magnet_hole_top(magnet_depth, first, layer)));
         echo(str("GVB_SETTING magnet_roof_top=", gvb_magnet_roof_top(magnet_depth, first, layer)));
     }
+    if (label) {
+        d = gvb_label_depth(w, label_depth);
+        echo(str("GVB_SETTING label_wall=", label_wall));
+        echo(str("GVB_SETTING label_width=", gvb_label_width(grid_x, grid_y, label_wall, label_width)));
+        echo(str("GVB_SETTING label_height=", label_height));
+        echo(str("GVB_SETTING label_depth=", d));
+        echo(str("GVB_SETTING label_recess_height=", gvb_label_opening(label_height, d)));
+    }
+    d_scoop = scoop ? gvb_scoop_depth(grid_x, grid_y, scoop_wall, scoop_depth, z_floor, z_top,
+                                      gvb_scoop_handle_clash(grid_x, grid_y, scoop_wall, handles, handle_ends),
+                                      rim, gvb_scoop_label_above(scoop_wall, label, label_wall, label_height,
+                                                                 label_depth, w))
+                    : 0;
+    if (scoop) {
+        echo(str("GVB_SETTING scoop_depth=", d_scoop));
+        echo(str("GVB_SETTING scoop_rise=", _gvb_r2(gvb_scoop_rise(d_scoop))));
+    }
+    dividers = gvb_divider_axis(dividers_x, dividers_y) != "";
+    slit = gvb_divider_slit(divider_slit);
+    gap = gvb_divider_gap(divider_gap, w);
+    z_fin_top = gvb_divider_top(z_top, first, layer, rim);
+    if (dividers) _gvb_echo_dividers(grid_x, grid_y, dividers_x, dividers_y, slit, gap, w, z_fin_top);
     gvb_base(base_style, grid_x, grid_y, w, foot_wall_lines, first, layer, solid_feet,
              magnets, magnet_diameter, magnet_depth);
     difference() {
-        translate([0, 0, z_floor - GVB_SLICE]) linear_extrude(z_top - z_floor + GVB_SLICE)
-            gvb_rounded_rect(gvb_outline_size(grid_x, grid_y), gvb_top_radius());
-        if (handles) gvb_handle_cutters(grid_x, grid_y, handle_ends, z_floor, z_top);
+        gvb_wall(grid_x, grid_y, height_units, w, first, layer, z_floor, z_top, stacking_lip,
+                 scoop_wall, d_scoop);
+        if (handles) gvb_handle_cutters(grid_x, grid_y, handle_ends, z_floor, z_top, rim);
+        if (label) gvb_label_cutter(grid_x, grid_y, label_wall, label_height, label_depth,
+                                    label_width, w, z_top, rim);
         if (dividers) gvb_divider_cutters(grid_x, grid_y, dividers_x, dividers_y, slit, gap, w,
                                           z_floor, z_fin_top);
     }
@@ -622,39 +1153,57 @@ module _gvb_echo_dividers(grid_x, grid_y, dividers_x, dividers_y, slit, gap, w, 
 // === test helpers ===
 
 // Height of the seated bin's bottom above this bin's bottom.
-function gvb_seat_pitch(height_units, w, first, layer) =
-    gvb_z_top(height_units, w, first, layer) - (gvb_foot_height() - w);
+function gvb_seat_pitch(height_units, w, first, layer, lip = false) =
+    lip ? gvb_lip_z_seat(height_units)
+    : gvb_z_top(height_units, w, first, layer) - (gvb_foot_height() - w);
 
 // The bin as vase mode prints it: hollow above z_floor with a wall of width w.
 // Used only by tests (virtual stacking, overlap checks).
 module gvb_as_printed(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
                       first_layer_height, foot_wall_lines, solid_feet, base_style,
                       handles = false, handle_ends = "short",
-                      dividers_x = 0, dividers_y = 0, divider_slit = 0, divider_gap = 0,
-                      magnet_holes = false, magnet_diameter = 6.5, magnet_depth = 2.4) {
+                      magnet_holes = false, magnet_diameter = 6.5, magnet_depth = 2.4,
+                      stacking_lip = false,
+                      label = false, label_wall = "front", label_height = 12, label_depth = 0,
+                      label_width = 0,
+                      scoop = false, scoop_wall = "front", scoop_depth = 0,
+                      dividers_x = 0, dividers_y = 0, divider_slit = 0, divider_gap = 0) {
     w = gvb_line_width(nozzle, line_width);
     layer = gvb_layer_height(nozzle, layer_height);
     first = gvb_first_layer(layer, first_layer_height);
     z_floor = gvb_base_z_floor(base_style, first, layer);
-    z_top = gvb_z_top(height_units, w, first, layer);
-    outline = gvb_outline_size(grid_x, grid_y);
+    z_top = gvb_z_top(height_units, w, first, layer, stacking_lip);
+    rim = gvb_rim_clear(height_units, w, first, layer, stacking_lip);
+    d_scoop = scoop ? gvb_scoop_depth(grid_x, grid_y, scoop_wall, scoop_depth, z_floor, z_top,
+                                      gvb_scoop_handle_clash(grid_x, grid_y, scoop_wall, handles, handle_ends),
+                                      rim, gvb_scoop_label_above(scoop_wall, label, label_wall, label_height,
+                                                                 label_depth, w))
+                    : 0;
     difference() {
         gvb_bin(grid_x, grid_y, height_units, nozzle, line_width, layer_height,
                 first_layer_height, foot_wall_lines, solid_feet, base_style,
-                handles, handle_ends, dividers_x, dividers_y, divider_slit, divider_gap,
-                magnet_holes, magnet_diameter, magnet_depth);
+                handles, handle_ends, magnet_holes, magnet_diameter, magnet_depth,
+                stacking_lip,
+                label, label_wall, label_height, label_depth, label_width,
+                scoop, scoop_wall, scoop_depth,
+                dividers_x, dividers_y, divider_slit, divider_gap);
         difference() {
-            translate([0, 0, z_floor]) linear_extrude(z_top - z_floor + 1)
-                offset(delta = -w) gvb_rounded_rect(outline, gvb_top_radius());
+            _gvb_wall_hollow(grid_x, grid_y, height_units, w, first, layer, z_floor, z_top,
+                             stacking_lip, scoop_wall, d_scoop);
             // keep the pocket's own wall: the cutter grown by w
             if (handles) minkowski() {
-                gvb_handle_cutters(grid_x, grid_y, handle_ends, z_floor, z_top);
+                gvb_handle_cutters(grid_x, grid_y, handle_ends, z_floor, z_top, rim);
+                cube(2 * w, center = true);
+            }
+            if (label) minkowski() {
+                gvb_label_cutter(grid_x, grid_y, label_wall, label_height, label_depth,
+                                 label_width, w, z_top, rim);
                 cube(2 * w, center = true);
             }
             // keep each fin's printed material: the slit grown by w (in XY only)
             gvb_divider_cutters(grid_x, grid_y, dividers_x, dividers_y, gvb_divider_slit(divider_slit),
                                 gvb_divider_gap(divider_gap, w), w, z_floor,
-                                gvb_divider_top(z_top, first, layer), grow = w);
+                                gvb_divider_top(z_top, first, layer, rim), grow = w);
         }
     }
 }
