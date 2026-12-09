@@ -70,6 +70,82 @@ Line width: Bambu Studio's 0.8 mm nozzle profile uses 0.82 mm lines; the script'
 wall is 1.05 mm. Both work. Set the slicer's outer wall line width to whatever the
 script echoes, or set `line_width = 0.82` to keep Bambu's value.
 
+## Print time and filament
+
+Estimates for a plain bin (hollow feet; no handles, lip, label or magnets) at each
+nozzle's defaults from the table above, in PLA. They are **estimates from the model,
+not slicer output**: see "How these were made" below.
+
+Standard hotend, bins 6 units (42 mm) tall: time · grams · metres
+
+| Bin | 0.4 mm | 0.6 mm | 0.8 mm | 1.0 mm |
+|---|---:|---:|---:|---:|
+| 1×1 | 21 min · 9 g · 3.0 m | 15 min · 12 g · 4.1 m | 12 min · 15 g · 4.9 m | 12 min · 17 g · 5.7 m |
+| 2×1 | 28 min · 16 g · 5.4 m | 22 min · 22 g · 7.3 m | 19 min · 27 g · 8.8 m | 21 min · 30 g · 10.0 m |
+| 2×2 | 44 min · 29 g · 9.7 m | 35 min · 39 g · 12.8 m | 34 min · 46 g · 15.2 m | 37 min · 52 g · 17.0 m |
+| 3×2 | 1 h 00 min · 42 g · 13.9 m | 49 min · 55 g · 18.3 m | 48 min · 66 g · 21.6 m | 52 min · 73 g · 24.0 m |
+| 4×2 | 1 h 15 min · 55 g · 18.2 m | 1 h 04 min · 72 g · 23.8 m | 1 h 03 min · 85 g · 28.0 m | 1 h 08 min · 94 g · 31.1 m |
+| 4×4 | 2 h 18 min · 103 g · 34.0 m | 2 h 01 min · 133 g · 43.8 m | 1 h 57 min · 155 g · 51.1 m | 2 h 04 min · 170 g · 56.0 m |
+
+For another height, add or take away this much per height unit (7 mm), standard hotend:
+
+| Bin | 0.4 mm | 0.6 mm | 0.8 mm | 1.0 mm |
+|---|---:|---:|---:|---:|
+| 1×1 | 2.3 min · 0.6 g · 0.21 m | 1.6 min · 1.0 g · 0.33 m | 1.2 min · 1.3 g · 0.43 m | 1.2 min · 1.7 g · 0.56 m |
+| 2×1 | 2.3 min · 1.0 g · 0.32 m | 1.6 min · 1.6 g · 0.52 m | 1.3 min · 2.0 g · 0.67 m | 1.6 min · 2.6 g · 0.85 m |
+| 2×2 | 2.3 min · 1.3 g · 0.43 m | 1.6 min · 2.1 g · 0.70 m | 1.7 min · 2.7 g · 0.90 m | 2.2 min · 3.5 g · 1.15 m |
+| 3×2 | 2.3 min · 1.6 g · 0.55 m | 1.7 min · 2.7 g · 0.88 m | 2.2 min · 3.4 g · 1.13 m | 2.8 min · 4.4 g · 1.45 m |
+| 4×2 | 2.3 min · 2.0 g · 0.66 m | 2.0 min · 3.2 g · 1.05 m | 2.6 min · 4.1 g · 1.37 m | 3.4 min · 5.3 g · 1.75 m |
+| 4×4 | 2.3 min · 2.7 g · 0.88 m | 2.7 min · 4.3 g · 1.41 m | 3.5 min · 5.6 g · 1.84 m | 4.5 min · 7.1 g · 2.35 m |
+
+High-flow hotend, 6 units tall: time only (filament is the same as above)
+
+| Bin | 0.4 mm | 0.6 mm | 0.8 mm | 1.0 mm |
+|---|---:|---:|---:|---:|
+| 1×1 | 21 min | 14 min | 11 min | 10 min |
+| 2×1 | 28 min | 19 min | 15 min | 14 min |
+| 2×2 | 44 min | 29 min | 24 min | 23 min |
+| 3×2 | 1 h 00 min | 40 min | 32 min | 32 min |
+| 4×2 | 1 h 15 min | 50 min | 42 min | 42 min |
+| 4×4 | 2 h 18 min | 1 h 31 min | 1 h 19 min | 1 h 18 min |
+
+What the numbers say:
+
+- **Wider nozzles are faster, up to 0.8 mm.** With the standard hotend the filament's
+  flow limit (21 mm³/s), not the wall speed, sets the pace from 0.6 mm up, so the 1.0 mm
+  nozzle's thicker wall makes it slightly *slower* than 0.8 mm. With a high-flow hotend
+  (40 mm³/s), 1.0 mm catches up with 0.8 mm.
+- **The base takes most of the time on larger bins.** The base is printed solid up to
+  the floor (about 7 mm), so on a 4×4 it is 80–90% of the time and about 80–85% of the
+  filament. The wall itself is cheap.
+- **Small bins wait on cooling.** Each layer takes at least 4 seconds (the filament's
+  minimum layer time), which is why a 0.4 mm nozzle adds 2.3 minutes per unit whatever
+  the bin's size.
+- **Wider lines use more filament**, because the wall and the feet's walls are thicker:
+  1.6–1.9× the 0.4 mm nozzle's grams at 1.0 mm.
+- Handles, a label, the stacking lip, magnet holes and solid feet aren't estimated. Solid
+  feet add the most, since they fill the base's hollows.
+
+### How these were made
+
+- **Not sliced in Bambu Studio.** `scripts/estimate.py` renders each bin with OpenSCAD,
+  cuts the mesh into layers and adds up the plastic: the base's layers as solid, the
+  wall as one line of the echoed width. Time per layer is the path length at Bambu
+  Studio's P2S "Standard" profile speeds (wall 200 mm/s, solid infill 250 mm/s, bridges
+  and first layer slower), capped by Bambu PLA Basic's flow limit (21 mm³/s standard,
+  40 mm³/s high-flow) and a 4 s minimum layer time. The base's time is then scaled up
+  to cover acceleration and travel, by a factor fitted to PrusaSlicer 2.7's estimate
+  with the same speeds (the wall matched PrusaSlicer without one).
+- Filament: Bambu PLA Basic, 1.26 g/cm³, 1.75 mm. Grams come out 3–8% below
+  PrusaSlicer's figure, which assumes slightly overlapping lines.
+- The P2S has no 1.0 mm nozzle profile; 1.0 mm uses the 0.8 mm profile's speeds with
+  the script's 1.3 mm line.
+- Times leave out the printer's start-up (heating, homing, calibration), usually a few
+  minutes. Bambu Studio's own estimate hasn't been compared against these yet and
+  may differ.
+- Raw data: [`docs/estimates.csv`](docs/estimates.csv). To refresh it after changing the
+  script, see Development.
+
 ## Carry handles
 
 Set `handles = true` to add a finger pocket on each of two opposite walls, so you can
@@ -284,6 +360,18 @@ The tests drive the OpenSCAD CLI. They evaluate the script's functions and slice
 exported meshes with trimesh to check the geometry: one outline per foot below the
 join, one outline above the floor, the hollow feet's wall thickness, and the stacking
 pitch.
+
+The print-time and filament tables come from `scripts/estimate.py`. After any change
+that affects the plain bin's shape or the nozzle defaults (wall, feet, base, line width,
+layer height), regenerate them:
+
+```
+python scripts/estimate.py --markdown   # renders 48 bins (a few minutes), rewrites
+                                        # docs/estimates.csv and prints the tables
+```
+
+Paste the printed tables into "Print time and filament" and update the notes under them
+if the pattern changed. `--from-csv --markdown` reprints the tables without rendering.
 
 ## License
 
